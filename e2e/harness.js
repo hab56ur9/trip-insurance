@@ -35,7 +35,7 @@ function startAnvil(blockTime) {
 }
 
 function deploy() {
-  const env = { ...process.env, PATH: `${FOUNDRY}:${process.env.PATH}`, PROFILE: "local", ISSUER: addressOf("issuer"), TREASURY: addressOf("treasury") };
+  const env = { ...process.env, PATH: `${FOUNDRY}:${process.env.PATH}`, PROFILE: "local", ISSUER: addressOf("issuer"), TREASURY: addressOf("treasury"), ORACLE: addressOf("oracle") };
   const result = spawnSync(
     path.join(FOUNDRY, "forge"),
     ["script", "script/Deploy.s.sol", "--rpc-url", RPC, "--private-key", ANVIL_KEYS[ROLES.deployer], "--broadcast", "--silent"],

@@ -59,6 +59,7 @@ contract TripInsurance {
 
     BookingNFT public immutable nft;
     address public immutable treasury;
+    address public immutable owner;
     uint64 public immutable minGap;
     uint64 public immutable judgePeriod;
 
@@ -66,6 +67,8 @@ contract TripInsurance {
     mapping(uint256 => Policy) internal policies;
     mapping(uint256 => Bid[]) internal bids;
     mapping(address => uint256) public credits;
+    mapping(address => bool) public approvedOracle;
+    mapping(uint256 => bool) public insuredToken;
     bool private locked;
 
     event PolicyRequested(uint256 indexed policyId, address indexed insured, uint256 tokenId, uint256 premium, uint256 minCoverage);
@@ -75,6 +78,7 @@ contract TripInsurance {
     event Settled(uint256 indexed policyId, Status status, int256 value, uint256 fee);
     event Claimed(uint256 indexed policyId, address indexed holder, uint256 amount);
     event Withdrawn(address indexed account, uint256 amount);
+    event OracleSet(address indexed oracle, bool approved);
 
     error NotBookingOwner();
     error InvalidRequest();
@@ -91,6 +95,9 @@ contract TripInsurance {
     error NothingToClaim();
     error TransferFailed();
     error Reentrancy();
+    error NotOwner();
+    error OracleNotApproved();
+    error AlreadyInsured();
 
     modifier nonReentrant() {
         if (locked) revert Reentrancy();
@@ -103,8 +110,16 @@ contract TripInsurance {
         if (address(nft_) == address(0) || treasury_ == address(0) || judgePeriod_ == 0) revert InvalidRequest();
         nft = nft_;
         treasury = treasury_;
+        owner = msg.sender;
         minGap = minGap_;
         judgePeriod = judgePeriod_;
+    }
+
+    /// @notice 판정에 쓸 수 있는 오라클을 등록하거나 해제한다. 배포자만 호출할 수 있다.
+    function setOracle(address oracle_, bool approved) external {
+        if (msg.sender != owner) revert NotOwner();
+        approvedOracle[oracle_] = approved;
+        emit OracleSet(oracle_, approved);
     }
 
     function requestPolicy(uint256 tokenId, Condition calldata condition, uint256 minCoverage, uint64 biddingEnd)
@@ -115,9 +130,12 @@ contract TripInsurance {
         if (nft.ownerOf(tokenId) != msg.sender) revert NotBookingOwner();
         if (msg.value == 0 || minCoverage == 0) revert InvalidRequest();
         if (condition.oracle == address(0) || condition.kind == bytes32(0)) revert InvalidRequest();
+        if (!approvedOracle[condition.oracle]) revert OracleNotApproved();
+        if (insuredToken[tokenId]) revert AlreadyInsured();
         Booking memory booking = nft.bookingOf(tokenId);
         if (biddingEnd <= block.timestamp || biddingEnd + minGap > booking.start) revert InvalidRequest();
 
+        insuredToken[tokenId] = true;
         policyId = ++policyCount;
         Policy storage policy = policies[policyId];
         policy.insured = msg.sender;
@@ -174,6 +192,7 @@ contract TripInsurance {
         uint16 sold = UNITS - remaining;
         if (sold == 0) {
             policy.status = Status.Cancelled;
+            insuredToken[policy.tokenId] = false;
             credits[policy.insured] += policy.premium;
             emit PolicyCancelled(policyId);
             return;
@@ -329,6 +348,9 @@ contract TripInsurance {
         bytes32 s = bytes32(signature[32:64]);
         uint8 v = uint8(signature[64]);
         if (v < 27) v += 27;
+        if (v != 27 && v != 28) return address(0);
+        // s가 곡선 위수의 절반을 넘는 서명은 같은 서명의 변형(malleability)이라 거절한다.
+        if (uint256(s) > 0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0) return address(0);
         bytes32 signed = keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", digest));
         return ecrecover(signed, v, r, s);
     }
