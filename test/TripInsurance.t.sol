@@ -35,6 +35,7 @@ contract TripInsuranceTest is Test {
         oracle = vm.addr(oracleKey);
         nft = new BookingNFT(issuer);
         insurance = new TripInsurance(nft, treasury, MIN_GAP, JUDGE_PERIOD);
+        insurance.setOracle(oracle, true);
         start = uint64(block.timestamp + 2 days);
         end = start + 3 hours;
         biddingEnd = uint64(block.timestamp + 1 days);
@@ -111,6 +112,43 @@ contract TripInsuranceTest is Test {
         vm.expectRevert(TripInsurance.InvalidRequest.selector);
         insurance.requestPolicy{value: PREMIUM}(tokenId, condition(), MIN_COVERAGE, start);
         vm.stopPrank();
+    }
+
+    function test_O1_RejectsUnapprovedOracle() public {
+        Condition memory other = condition();
+        other.oracle = makeAddr("selfPickedOracle");
+        vm.prank(buyer);
+        vm.expectRevert(TripInsurance.OracleNotApproved.selector);
+        insurance.requestPolicy{value: PREMIUM}(tokenId, other, MIN_COVERAGE, biddingEnd);
+    }
+
+    function test_O2_OnlyOwnerSetsOracle() public {
+        address newOracle = makeAddr("newOracle");
+        vm.prank(buyer);
+        vm.expectRevert(TripInsurance.NotOwner.selector);
+        insurance.setOracle(newOracle, true);
+        insurance.setOracle(newOracle, true);
+        assertTrue(insurance.approvedOracle(newOracle));
+        insurance.setOracle(newOracle, false);
+        assertFalse(insurance.approvedOracle(newOracle));
+    }
+
+    function test_G3_RejectsSecondPolicyForSameBooking() public {
+        request();
+        vm.deal(buyer, 10 ether);
+        vm.prank(buyer);
+        vm.expectRevert(TripInsurance.AlreadyInsured.selector);
+        insurance.requestPolicy{value: PREMIUM}(tokenId, condition(), MIN_COVERAGE, biddingEnd);
+    }
+
+    function test_G3_AllowsAgainAfterNoBidCancel() public {
+        uint256 first = request();
+        vm.warp(biddingEnd);
+        insurance.bind(first);
+        assertEq(uint8(insurance.policyOf(first).status), uint8(Status.Cancelled));
+        biddingEnd = uint64(block.timestamp + 1 hours);
+        uint256 second = request();
+        assertEq(uint8(insurance.policyOf(second).status), uint8(Status.Auction));
     }
 
     function test_G2_RecordsThePolicy() public {
@@ -271,6 +309,20 @@ contract TripInsuranceTest is Test {
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(0xB0B, message);
         vm.expectRevert(TripInsurance.WrongOracle.selector);
         insurance.settle(policyId, 1, abi.encodePacked(r, s, v));
+    }
+
+    function test_J5_RejectsHighSSignature() public {
+        uint256 policyId = bound(100);
+        vm.warp(end);
+        bytes32 message = keccak256(
+            abi.encodePacked("\x19Ethereum Signed Message:\n32", insurance.observationHash(policyId, 1))
+        );
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(oracleKey, message);
+        uint256 n = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141;
+        bytes32 highS = bytes32(n - uint256(s));
+        uint8 flipped = v == 27 ? 28 : 27;
+        vm.expectRevert(TripInsurance.WrongOracle.selector);
+        insurance.settle(policyId, 1, abi.encodePacked(r, highS, flipped));
     }
 
     function test_J1_JudgesOnlyAfterBindingUntilTheWindowCloses() public {

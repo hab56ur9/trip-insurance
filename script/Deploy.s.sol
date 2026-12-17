@@ -15,11 +15,14 @@ contract Deploy is Script {
         vm.startBroadcast();
         nft = new BookingNFT(vm.envAddress("ISSUER"));
         insurance = new TripInsurance(nft, vm.envAddress("TREASURY"), minGap, judgePeriod);
+        address oracle = vm.envOr("ORACLE", address(0));
+        if (oracle != address(0)) insurance.setOracle(oracle, true);
         vm.stopBroadcast();
 
         string memory json = "deployment";
         vm.serializeAddress(json, "insurance", address(insurance));
         vm.serializeAddress(json, "nft", address(nft));
+        vm.serializeAddress(json, "oracle", oracle);
         vm.serializeUint(json, "minGap", minGap);
         vm.serializeUint(json, "judgePeriod", judgePeriod);
         string memory out = vm.serializeString(json, "profile", profile);
