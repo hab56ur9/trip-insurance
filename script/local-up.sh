@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 export PATH="$HOME/.foundry/bin:$PATH"
 
 RPC="${RPC:-http://127.0.0.1:8545}"
-BLOCK_TIME="${BLOCK_TIME:-12}"
+BLOCK_TIME="${BLOCK_TIME:-1}"
 HOST=127.0.0.1
 if [ "${LAN:-0}" = 1 ]; then HOST=0.0.0.0; fi
 DEPLOYER_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80

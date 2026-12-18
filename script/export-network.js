@@ -12,8 +12,8 @@ function main() {
   const root = path.join(__dirname, "..");
   const deployed = JSON.parse(fs.readFileSync(path.join(root, "deployments", `${network.chainId}.json`), "utf8"));
   const oracleKey = process.env.ORACLE_KEY || process.env.UNSAFE_DEMO_KEY;
-  const oracle = process.env.ORACLE || (oracleKey && new Wallet(oracleKey).address);
-  if (!isAddress(oracle || "")) throw new Error("ORACLE, ORACLE_KEY or UNSAFE_DEMO_KEY is required");
+  const oracle = deployed.oracle || process.env.ORACLE || (oracleKey && new Wallet(oracleKey).address);
+  if (!isAddress(oracle || "")) throw new Error("the deployment has no oracle; set ORACLE, ORACLE_KEY or UNSAFE_DEMO_KEY");
   const file = path.join(root, "ui", "networks", `${name}.json`);
   const previous = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")).config : {};
   const config = {

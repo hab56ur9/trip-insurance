@@ -6,7 +6,7 @@ async function main() {
   const chain = await connect();
   const log = (line) => console.log(new Date().toISOString(), line);
   const platform = createPlatform({ chain, log });
-  const oracle = createOracle({ chain, log, blockTime: Number(process.env.BLOCK_TIME || 12) });
+  const oracle = createOracle({ chain, log, blockTime: Number(process.env.BLOCK_TIME || 1) });
 
   const host = process.env.SERVICE_HOST || "127.0.0.1";
   const platformPort = Number(process.env.PLATFORM_PORT || 8787);
