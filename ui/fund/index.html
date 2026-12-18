@@ -3,10 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>테스트 ETH 분배 (발표자)</title>
-<link rel="stylesheet" href="../app.css?v=20261218n">
+<title>테스트 ETH 분배</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="../app.css?v=20261219a">
 <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
-<script src="../shared.js?v=20261218n"></script>
+<script src="../shared.js?v=20261219a"></script>
 </head>
 <body>
 <main class="desk">
@@ -40,14 +41,14 @@
     </div>
   </div>
 </main>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
 (async () => {
   const { config } = await loadNetwork();
   const publicNetwork = await api(new URL("networks/base-sepolia.json", SITE).href, "");
   const participantsUrl = QUERY.get("participants") || publicNetwork.config.participants;
-  provider = new PatientProvider(QUERY.get("rpc") || config.rpc || `http://${HOST}:8545`, undefined, { batchMaxCount: 5 });
+  provider = networkProvider(config);
   $("network").textContent = NETWORK === "local" ? "로컬 체인" : "Base Sepolia";
 
   let wallet = null;
@@ -72,8 +73,9 @@
           .map((r) => `<tr><td><b>${esc(r.name)}</b></td><td class="mono">${r.address}</td><td class="num">${krw(r.balance)}<small>${eth(r.balance)}</small></td><td class="num">${state(r)}</td></tr>`)
           .join("")}</tbody></table>`
       : `<div class="empty">아직 참여자가 없어요.</div>`;
-    $("send").disabled = sending || !wallet || waiting.length === 0 || amount === 0n;
-    $("send").textContent = sending ? "보내는 중…" : `${waiting.length}명에게 보내기`;
+    if (sending) return;
+    $("send").disabled = !wallet || waiting.length === 0 || amount === 0n;
+    $("send").textContent = `${waiting.length}명에게 보내기`;
   }
 
   async function refresh() {
@@ -99,19 +101,21 @@
   $("send").onclick = async () => {
     const amount = amountWei();
     const targets = rows.filter((r) => r.balance < amount);
-    sending = true;
     targets.forEach((r) => (r.sending = true));
     render();
+    sending = true;
+    const state = busy($("send"), "보내는 중…");
     try {
       let nonce = await provider.getTransactionCount(wallet.address, "pending");
       const sent = [];
       for (const r of targets) sent.push(await wallet.sendTransaction({ to: r.address, value: amount - r.balance, nonce: nonce++ }));
-      toast(`${sent.length}건 보냈어요. 블록을 기다리는 중…`);
+      state.set("블록을 기다리는 중…");
       await Promise.all(sent.map((tx) => tx.wait()));
       toast(`${sent.length}명에게 보냈어요`);
     } catch (e) {
       toast(e.shortMessage || e.message, true);
     } finally {
+      state.done();
       sending = false;
       rows.forEach((r) => (r.sending = false));
       await refresh();
