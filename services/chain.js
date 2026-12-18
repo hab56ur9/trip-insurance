@@ -1,6 +1,6 @@
 const fs = require("fs");
 const path = require("path");
-const { JsonRpcProvider, Wallet, Contract, id } = require("ethers");
+const { JsonRpcProvider, Wallet, Contract, Interface, id } = require("ethers");
 
 const ROOT = path.join(__dirname, "..");
 
@@ -82,6 +82,32 @@ async function connect(rpc = process.env.RPC || "http://127.0.0.1:8545") {
   };
 }
 
+async function requireApprovedOracle(chain) {
+  const oracle = chain.wallets.oracle.address;
+  const insurance = chain.addresses.insurance;
+  let approved;
+  try {
+    approved = await chain.insurance().approvedOracle(oracle);
+  } catch (e) {
+    throw new Error(`insurance ${insurance} could not answer approvedOracle (${errorText(e)}); deploy the current contracts`);
+  }
+  if (!approved) throw new Error(`oracle ${oracle} is not an approved oracle of insurance ${insurance}; deploy with ORACLE=${oracle} or call setOracle from the deployer`);
+}
+
+let errorInterfaces;
+
+function errorText(e) {
+  errorInterfaces ||= ["TripInsurance", "BookingNFT"].map((name) => new Interface(abi(name)));
+  const data = [e?.data, e?.info?.error?.data, e?.error?.data].find((d) => typeof d === "string" && d.length >= 10);
+  for (const iface of data ? errorInterfaces : []) {
+    try {
+      const parsed = iface.parseError(data);
+      if (parsed) return parsed.name;
+    } catch {}
+  }
+  return e?.revert?.name || e?.shortMessage || e?.message || String(e);
+}
+
 function statusOf(policy) {
   return STATUS[Number(policy.status)];
 }
@@ -91,4 +117,4 @@ async function signObservation(wallet, insurance, policyId, value) {
   return wallet.signMessage(Buffer.from(digest.slice(2), "hex"));
 }
 
-module.exports = { connect, ROLES, ANVIL_KEYS, STATUS, statusOf, signObservation, kindId: id, abi, deployment };
+module.exports = { connect, requireApprovedOracle, errorText, ROLES, ANVIL_KEYS, STATUS, statusOf, signObservation, kindId: id, abi, deployment };

@@ -68,6 +68,39 @@ One contract handles every policy. The mock issuer and the mock oracle only sign
 
 ![Architecture](docs/diagrams/tech-architecture.svg)
 
+## Repository layout
+
+The contracts, the deploy scripts and the off-chain code that calls them live in separate folders.
+
+| Path | Role |
+|---|---|
+| `src/` | Contracts: `TripInsurance.sol` runs policies, the auction, judging and settlement, and `BookingNFT.sol` is the cost NFT |
+| `test/` | Foundry tests for the contracts: one test per requirement, fuzz tests and the documented limits |
+| `script/` | Deploy: `Deploy.s.sol`, `local-up.sh` (local chain and services), `deploy-remote.sh` (public testnet) and `export-network.js` (writes `ui/networks/*.json`). `participants/Code.gs` is the Apps Script behind the participant sheet |
+| `services/` | Mock issuer, oracle and faucet servers that call the contracts |
+| `ui/` | Demo screens (invest, buy, oracle, fund) and the slide deck |
+| `e2e/` | Scenarios that deploy to a local chain and run the whole stack |
+| `docs/` | PRD, tech doc and diagrams |
+
+## Develop
+
+[Foundry](https://book.getfoundry.sh/) and Node are required. `npm run e2e` looks for `forge` and `anvil` in `~/.foundry/bin`.
+
+```bash
+git submodule update --init   # forge-std, needed by forge test
+forge test                    # contract tests
+npm ci && npm run e2e         # deploy to a local anvil chain (port 18545) and run the end-to-end scenarios
+./script/local-up.sh          # local anvil chain, deploy and mock services for the demo screens
+```
+
+`local-up.sh` mines a block every second (`BLOCK_TIME`) and approves anvil account #3 as the oracle. `docs/demo-runbook.md` walks through the demo scenarios on those screens.
+
+A deploy approves one oracle, and a policy can name only an approved oracle. `deploy-remote.sh` takes that address from `ORACLE`, then from the `ORACLE_KEY` address, then from the deployer. A public testnet deploy reads its keys from the environment, so use a throwaway key that only holds testnet ETH.
+
+```bash
+RPC=https://sepolia.base.org UNSAFE_DEMO_KEY=<throwaway key> npm run deploy:base-sepolia
+```
+
 ## License
 
 The project is released under the [MIT License](LICENSE).

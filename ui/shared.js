@@ -1,23 +1,52 @@
+const POLICY_TUPLE = "tuple(address insured,uint256 tokenId,bytes32 subject,tuple(address oracle,bytes32 kind,uint8 comparison,int256 threshold) condition,uint64 biddingEnd,uint64 windowStart,uint64 windowEnd,uint64 judgingEnd,uint256 premium,uint256 minCoverage,uint256 coverage,uint256 usedPremium,uint256 unitShare,uint16 soldUnits,uint8 status)";
+const BID_TUPLE = "tuple(address bidder,uint16 units,uint16 filled,bool refunded,bool claimed,uint256 unitCoverage)";
+const BOOKING_TUPLE = "tuple(bytes32 subject,uint64 start,uint64 end,uint256 amount)";
 const INSURANCE_ABI = [
   "function policyCount() view returns (uint256)",
-  "function policyOf(uint256) view returns (tuple(address insured,uint256 tokenId,bytes32 subject,tuple(address oracle,bytes32 kind,uint8 comparison,int256 threshold) condition,uint64 biddingEnd,uint64 windowStart,uint64 windowEnd,uint64 judgingEnd,uint256 premium,uint256 minCoverage,uint256 coverage,uint256 usedPremium,uint256 unitShare,uint16 soldUnits,uint8 status))",
+  `function policyOf(uint256) view returns (${POLICY_TUPLE})`,
   "function statusOf(uint256) view returns (uint8)",
-  "function bidsOf(uint256) view returns (tuple(address bidder,uint16 units,uint16 filled,bool refunded,bool claimed,uint256 unitCoverage)[])",
+  `function bidsOf(uint256) view returns (${BID_TUPLE}[])`,
+  `function snapshot(address account, uint256 fromId, uint256 limit) view returns (uint256 time, uint256 credit, uint256 count, tuple(uint256 id, uint8 status, ${POLICY_TUPLE} policy, ${BID_TUPLE}[] bids)[] views)`,
   "function holdingOf(uint256,address) view returns (uint256 units,uint256 deposit)",
   "function credits(address) view returns (uint256)",
+  "function owner() view returns (address)",
+  "function approvedOracle(address) view returns (bool)",
+  "function setOracle(address oracle, bool approved)",
   "function requestPolicy(uint256 tokenId, tuple(address oracle,bytes32 kind,uint8 comparison,int256 threshold) condition, uint256 minCoverage, uint64 biddingEnd) payable returns (uint256)",
   "function placeBid(uint256 policyId, uint16 units, uint256 unitCoverage) payable",
   "function bind(uint256 policyId)",
   "function voidPolicy(uint256 policyId)",
   "function claim(uint256 policyId)",
   "function withdraw()",
+  "error NotBookingOwner()",
+  "error InvalidRequest()",
+  "error WrongStatus()",
+  "error BiddingClosed()",
+  "error BiddingOpen()",
+  "error NotAllowed()",
+  "error BelowMinimum()",
+  "error WrongPayment()",
+  "error TooManyBids()",
+  "error JudgingClosed()",
+  "error JudgingOpen()",
+  "error WrongOracle()",
+  "error NothingToClaim()",
+  "error TransferFailed()",
+  "error Reentrancy()",
+  "error NotOwner()",
+  "error OracleNotApproved()",
 ];
 const NFT_ABI = [
   "function issuer() view returns (address)",
   "function mint(address to, bytes32 subject, uint64 start, uint64 end, uint256 amount) returns (uint256)",
   "function totalMinted() view returns (uint256)",
   "function ownerOf(uint256) view returns (address)",
-  "function bookingOf(uint256) view returns (tuple(bytes32 subject,uint64 start,uint64 end,uint256 amount))",
+  `function bookingOf(uint256) view returns (${BOOKING_TUPLE})`,
+  `function bookingsOf(address owner) view returns (uint256[] tokenIds, ${BOOKING_TUPLE}[] list)`,
+  "error NotIssuer()",
+  "error NotOwner()",
+  "error UnknownToken()",
+  "error InvalidBooking()",
 ];
 const ERRORS = {
   NotBookingOwner: "이 예약 NFT의 소유자가 아니에요",
@@ -33,6 +62,8 @@ const ERRORS = {
   JudgingOpen: "아직 판정 기간이에요",
   WrongOracle: "조건에 지정된 오라클의 서명이 아니에요",
   NothingToClaim: "청구할 금액이 없어요",
+  OracleNotApproved: "승인된 오라클이 아니에요",
+  NotOwner: "권한이 없어요",
 };
 const STATUS = ["없음", "모집 중", "보장 중", "유찰", "지급", "만료", "무효"];
 const STATUS_CHIP = ["gray", "info", "info", "gray", "bad", "good", "warn"];
@@ -43,9 +74,9 @@ const TEST_KEYS = {
   7: "0x4bbbf85ce3377467afe5d46f804f221813b2bb87f24d81f60f1fcdbf7cbf4356",
 };
 
-const PRESENTER = "0xc4DA565aE85053AEc2EF667C28a2AD787CD79bD6";
 const BOOKING_START_AFTER = 1800;
 const BOOKING_DURATION = 60;
+const SNAPSHOT_PAGE = 50;
 
 const QUERY = new URLSearchParams(location.search);
 const HOST = location.hostname || "127.0.0.1";
@@ -97,9 +128,10 @@ function toast(message, error = false) {
 
 function reason(e, iface) {
   const data = e?.data || e?.info?.error?.data || e?.error?.data;
-  if (data && iface) {
+  reason.errors ||= new ethers.Interface([...new Set([...INSURANCE_ABI, ...NFT_ABI].filter((f) => f.startsWith("error ")))]);
+  for (const known of data ? [iface, reason.errors] : []) {
     try {
-      const parsed = iface.parseError(data);
+      const parsed = known?.parseError(data);
       if (parsed) return ERRORS[parsed.name] || parsed.name;
     } catch {}
   }
@@ -133,21 +165,101 @@ function tempKey() {
   }
 }
 
-function presenterKey() {
-  if (!presenterKey.memory) {
-    let shared = "";
+const roleKeys = {
+  get: (role) => {
     try {
-      shared = window.parent !== window ? window.parent.tripPresenterKey || "" : "";
-    } catch {}
-    const key = shared || prompt(`시연자 지갑 ${PRESENTER.slice(0, 6)}…${PRESENTER.slice(-4)}의 서명 키`)?.trim();
-    let address = "";
+      return sessionStorage.getItem(`trip.key.${role}`) || "";
+    } catch {
+      return roleKeys[`memory.${role}`] || "";
+    }
+  },
+  set: (role, key) => {
     try {
-      address = new ethers.Wallet(key).address;
+      sessionStorage.setItem(`trip.key.${role}`, key);
+    } catch {
+      roleKeys[`memory.${role}`] = key;
+    }
+  },
+  clear: (role) => {
+    try {
+      sessionStorage.removeItem(`trip.key.${role}`);
     } catch {}
-    if (address !== PRESENTER) throw new Error("시연자 지갑의 키가 아니에요");
-    presenterKey.memory = key;
+    delete roleKeys[`memory.${role}`];
+  },
+};
+
+function injectedKey(role) {
+  try {
+    return (window.parent !== window && window.parent.tripKeys?.[role]) || window.tripKeys?.[role] || "";
+  } catch {
+    return window.tripKeys?.[role] || "";
   }
-  return presenterKey.memory;
+}
+
+function askKey(label) {
+  return new Promise((resolve) => {
+    const bg = Object.assign(document.createElement("div"), { className: "sheet-bg on" });
+    const sheet = Object.assign(document.createElement("div"), { className: "sheet on" });
+    sheet.innerHTML = `<h3>${esc(label)} 서명 키</h3>
+      <div class="meta">이 탭에서만 쓰고, 탭을 닫으면 지워져요.</div>
+      <div class="field"><input type="password" autocomplete="off" spellcheck="false" placeholder="0x…" aria-label="${esc(label)} 서명 키"></div>
+      <div class="row" style="gap: 8px;"><button class="btn ghost" data-act="cancel">취소</button><button class="btn" data-act="ok">확인</button></div>`;
+    const input = sheet.querySelector("input");
+    const close = (value) => {
+      bg.remove();
+      sheet.remove();
+      resolve(value);
+    };
+    sheet.querySelector('[data-act="ok"]').onclick = () => close(input.value.trim());
+    sheet.querySelector('[data-act="cancel"]').onclick = () => close("");
+    bg.onclick = () => close("");
+    input.onkeydown = (e) => e.key === "Enter" && close(input.value.trim());
+    document.body.append(bg, sheet);
+    input.focus();
+  });
+}
+
+async function roleKey(role, label) {
+  const known = injectedKey(role) || roleKeys.get(role);
+  if (known) return known;
+  const key = await askKey(label);
+  if (!key) throw new Error(`${label} 키를 넣지 않았어요`);
+  try {
+    new ethers.Wallet(key);
+  } catch {
+    throw new Error(`${label}의 키 형식이 아니에요`);
+  }
+  roleKeys.set(role, key);
+  return key;
+}
+
+function serverIssuer() {
+  return { issue: (to) => api(PLATFORM, "/bookings/import", { to }) };
+}
+
+function pageIssuer(ctx) {
+  return {
+    issue: async (to, onProgress) => {
+      const wallet = new ethers.Wallet(await roleKey("issuer", "발급사"), ctx.provider);
+      const [issuer, { time: now, views }, owned] = await Promise.all([ctx.nft.issuer(), ctx.snapshot(to), ctx.bookingsOf(to)]);
+      if (wallet.address !== issuer) {
+        roleKeys.clear("issuer");
+        throw new Error("예약 NFT의 발급사 키가 아니에요");
+      }
+      const insured = new Set(views.filter((p) => p.policy.insured === to).map((p) => Number(p.policy.tokenId)));
+      const open = new Set(owned.filter((b) => !insured.has(b.tokenId) && Number(b.booking.start) - now > BOOKING_START_AFTER / 2).map((b) => b.booking.subject));
+      const nft = new ethers.Contract(ctx.config.nft, NFT_ABI, new ethers.NonceManager(wallet));
+      const missing = ctx.cases.filter((item) => !open.has(item.subjectId));
+      const start = now + BOOKING_START_AFTER;
+      const sent = [];
+      for (const [i, item] of missing.entries()) {
+        onProgress(i + 1, missing.length);
+        sent.push(await nft.mint(to, item.subjectId, start, start + BOOKING_DURATION, ethers.parseEther(item.amountEth)));
+      }
+      await Promise.all(sent.map((tx) => tx.wait()));
+      return { added: missing.length };
+    },
+  };
 }
 
 class PatientProvider extends ethers.JsonRpcProvider {
@@ -166,45 +278,59 @@ class PatientProvider extends ethers.JsonRpcProvider {
 const LIMITED = /limit|rate|429|too many/i;
 
 async function loadNetwork() {
-  if (NETWORK === "local") return { config: await api(PLATFORM, "/config"), cases: await api(PLATFORM, "/cases") };
-  const network = await api(new URL(`networks/${NETWORK}.json`, SITE).href, "");
-  if (!network.config.insurance) throw new Error("아직 공개 체인에 배포되지 않았어요");
+  if (NETWORK === "local") {
+    const [config, cases] = await Promise.all([api(PLATFORM, "/config"), api(PLATFORM, "/cases")]);
+    return { config, cases };
+  }
+  const res = await fetch(new URL(`networks/${NETWORK}.json`, SITE), { cache: "no-store" });
+  const network = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(network.error || `${res.status}`);
+  if (!network.config?.insurance) throw new Error("아직 공개 체인에 배포되지 않았어요");
   return network;
+}
+
+function networkProvider(config) {
+  const network = ethers.Network.from(Number(config.chainId));
+  return new PatientProvider(QUERY.get("rpc") || config.rpc || `http://${HOST}:8545`, network, {
+    staticNetwork: network,
+    batchMaxCount: 5,
+    pollingInterval: config.local ? 250 : 1000,
+  });
 }
 
 async function setup() {
   const select = $("walletMode");
   const { config, cases } = await loadNetwork();
-  provider = new PatientProvider(QUERY.get("rpc") || config.rpc || `http://${HOST}:8545`, undefined, { batchMaxCount: 5 });
+  provider = networkProvider(config);
   const ctx = { config, cases, provider };
   ctx.read = new ethers.Contract(config.insurance, INSURANCE_ABI, provider);
   ctx.nft = new ethers.Contract(config.nft, NFT_ABI, provider);
 
-  ctx.connect = () => {
-    const key = select.value === "temp" ? tempKey() : select.value === "presenter" ? presenterKey() : TEST_KEYS[select.value];
+  ctx.connect = async () => {
+    const key = select.value === "temp" ? tempKey() : select.value === "key" ? await roleKey("wallet", "내 지갑") : TEST_KEYS[select.value];
     ctx.wallet = new ethers.Wallet(key, provider);
     ctx.address = ctx.wallet.address;
     ctx.write = new ethers.Contract(config.insurance, INSURANCE_ABI, ctx.wallet);
     $("dot").className = "dot on";
   };
   if (select) {
-    if (!config.local) [...select.options].filter((o) => o.value !== "temp" && o.value !== "presenter").forEach((o) => o.remove());
+    if (!config.local) [...select.options].filter((o) => o.value !== "temp" && o.value !== "key").forEach((o) => o.remove());
     const offered = (value) => [...select.options].some((o) => o.value === value);
-    const use = () => {
-      if (select.value !== "presenter") store("trip.wallet", select.value);
+    const use = async () => {
+      if (select.value !== "key") store("trip.wallet", select.value);
       try {
-        ctx.connect();
+        await ctx.connect();
       } catch (e) {
         toast(e.message, true);
         select.value = "temp";
-        ctx.connect();
+        await ctx.connect();
       }
     };
     select.value = [QUERY.get("wallet"), stored("trip.wallet"), "temp"].find(offered) || select.value;
-    if (QUERY.get("wallet")) use();
-    else ctx.connect();
-    select.addEventListener("change", () => {
-      use();
+    if (QUERY.get("wallet")) await use();
+    else await ctx.connect();
+    select.addEventListener("change", async () => {
+      await use();
       ctx.refresh?.();
     });
   }
@@ -225,47 +351,33 @@ async function setup() {
     }
   };
 
-  const settled = new Map();
-  ctx.policies = async () => {
-    const count = Number(await ctx.read.policyCount());
-    const ids = Array.from({ length: count }, (_, i) => i + 1);
-    return Promise.all(
-      ids.map(async (id) => {
-        const known = settled.get(id);
-        const [policy, status, bids] = known
-          ? [known.policy, known.status, await ctx.read.bidsOf(id)]
-          : await Promise.all([ctx.read.policyOf(id), ctx.read.statusOf(id), ctx.read.bidsOf(id)]);
-        if (Number(policy.status) >= 3) settled.set(id, { policy, status });
-        return { id, policy, status: Number(status), stored: Number(policy.status), bids, item: ctx.caseOf(policy.subject) };
-      })
-    );
+  const policyView = (view) => ({
+    id: Number(view.id),
+    policy: view.policy,
+    status: Number(view.status),
+    stored: Number(view.policy.status),
+    bids: view.bids,
+    item: ctx.caseOf(view.policy.subject),
+  });
+  ctx.snapshot = async (account = ctx.address) => {
+    const who = account || ethers.ZeroAddress;
+    const first = await ctx.read.snapshot(who, 1, SNAPSHOT_PAGE);
+    const count = Number(first.count);
+    const starts = [];
+    for (let from = 1 + SNAPSHOT_PAGE; from <= count; from += SNAPSHOT_PAGE) starts.push(from);
+    const rest = await Promise.all(starts.map((from) => ctx.read.snapshot(who, from, SNAPSHOT_PAGE)));
+    return { time: Number(first.time), credit: first.credit, count, views: [first, ...rest].flatMap((page) => page.views.map(policyView)) };
   };
+  ctx.policies = async () => (await ctx.snapshot()).views;
 
-  const tokens = new Map();
   ctx.bookingsOf = async (address) => {
-    const total = Number(await ctx.nft.totalMinted());
-    const fresh = Array.from({ length: total }, (_, i) => i + 1).filter((id) => !tokens.has(id));
-    const read = await Promise.all(fresh.map(async (id) => [id, { owner: await ctx.nft.ownerOf(id), booking: await ctx.nft.bookingOf(id) }]));
-    read.forEach(([id, token]) => tokens.set(id, token));
-    return [...tokens].filter(([, token]) => token.owner === address).map(([tokenId, token]) => ({ tokenId, booking: token.booking }));
+    if (!address) return [];
+    const [tokenIds, list] = await ctx.nft.bookingsOf(address);
+    return tokenIds.map((tokenId, i) => ({ tokenId: Number(tokenId), booking: list[i] }));
   };
 
-  ctx.importBookings = async (onProgress = () => {}) => {
-    if (NETWORK === "local") return api(PLATFORM, "/bookings/import", { to: ctx.address });
-    if ((await ctx.nft.issuer()) !== ctx.address) throw new Error("예약은 시연자 지갑으로만 불러올 수 있어요");
-    const now = await ctx.now();
-    const [mine, policies] = await Promise.all([ctx.bookingsOf(ctx.address), ctx.policies()]);
-    const insured = new Set(policies.filter((p) => p.policy.insured === ctx.address).map((p) => Number(p.policy.tokenId)));
-    const open = new Set(mine.filter((b) => !insured.has(b.tokenId) && Number(b.booking.start) - now > BOOKING_START_AFTER / 2).map((b) => b.booking.subject));
-    const nft = new ethers.Contract(config.nft, NFT_ABI, ctx.wallet);
-    const missing = cases.filter((item) => !open.has(item.subjectId));
-    for (const [i, item] of missing.entries()) {
-      onProgress(i + 1, missing.length);
-      const start = now + BOOKING_START_AFTER;
-      await (await nft.mint(ctx.address, item.subjectId, start, start + BOOKING_DURATION, ethers.parseEther(item.amountEth))).wait();
-    }
-    return { added: missing.length };
-  };
+  ctx.issuer = NETWORK === "local" ? serverIssuer() : pageIssuer(ctx);
+  ctx.importBookings = (onProgress = () => {}) => ctx.issuer.issue(ctx.address, onProgress);
 
   ctx.gasBanner = async () => {
     if (NETWORK !== "local" || config.participants) return;
@@ -282,6 +394,44 @@ async function setup() {
     }
   });
   return ctx;
+}
+
+const LOCK_ICON = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`;
+
+function missionStep(state, n, label, right = "") {
+  const dot = state === "done" ? "✓" : state === "fail" ? "✕" : state === "lock" ? LOCK_ICON : n;
+  return `<div class="ms ${state}"><span class="ms-dot">${dot}</span><span class="ms-l">${label}</span><span class="ms-r">${right}</span></div>`;
+}
+
+const carouselAt = {};
+
+function carousel(id, slides) {
+  if (slides.length <= 1) return slides.join("");
+  const at = Math.min(carouselAt[id] || 0, slides.length - 1);
+  const dots = slides.map((_, i) => `<button type="button" class="${i === at ? "on" : ""}" aria-label="${i + 1}번째"></button>`).join("");
+  return `<div class="car" data-car="${id}"><div class="car-stack${slides.length > 2 ? " deep" : ""}"><div class="car-track">${slides.map((s, i) => `<div class="car-slide${i === at ? " on" : ""}">${s}</div>`).join("")}</div></div><div class="car-dots">${dots}</div></div>`;
+}
+
+function bindCarousels() {
+  document.querySelectorAll("[data-car]").forEach((el) => {
+    const id = el.dataset.car;
+    const track = el.querySelector(".car-track");
+    const dots = [...el.querySelectorAll(".car-dots button")];
+    const slides = [...el.querySelectorAll(".car-slide")];
+    const step = () => slides[1].offsetLeft - slides[0].offsetLeft;
+    const show = (i) => {
+      dots.forEach((d, k) => d.classList.toggle("on", k === i));
+      slides.forEach((s, k) => s.classList.toggle("on", k === i));
+    };
+    track.scrollLeft = Math.min(carouselAt[id] || 0, dots.length - 1) * step();
+    track.onscroll = () => {
+      const i = Math.min(dots.length - 1, Math.round(track.scrollLeft / step()));
+      if (i === carouselAt[id]) return;
+      carouselAt[id] = i;
+      show(i);
+    };
+    dots.forEach((d, i) => (d.onclick = () => track.scrollTo({ left: i * step(), behavior: "smooth" })));
+  });
 }
 
 function statusChip(status) {
@@ -308,12 +458,12 @@ function createViews(titles) {
   const show = (name, push = true) => {
     document.querySelectorAll("[data-view]").forEach((el) => (el.hidden = el.dataset.view !== name));
     $("back").hidden = name === "home";
-    $("nav").hidden = name !== "home";
     $("heading").textContent = titles[name];
     if (push) history.pushState({ view: name }, "", `#${name}`);
     window.scrollTo(0, 0);
   };
   $("back").onclick = () => history.back();
+  $("nav").search = location.search;
   window.onpopstate = (e) => show(e.state?.view || "home", false);
   history.replaceState({ view: "home" }, "", location.pathname + location.search);
   return show;

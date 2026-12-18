@@ -52,13 +52,23 @@ struct Bid {
     uint256 unitCoverage;
 }
 
+struct PolicyView {
+    uint256 id;
+    Status status;
+    Policy policy;
+    Bid[] bids;
+}
+
 contract TripInsurance {
     uint16 public constant UNITS = 100;
     uint256 public constant MAX_BIDS = 200;
     uint256 public constant FEE_BPS = 200;
+    uint256 internal constant INDEX_BITS = 16;
+    uint256 internal constant INDEX_MASK = (1 << INDEX_BITS) - 1;
 
     BookingNFT public immutable nft;
     address public immutable treasury;
+    address public immutable owner;
     uint64 public immutable minGap;
     uint64 public immutable judgePeriod;
 
@@ -66,6 +76,7 @@ contract TripInsurance {
     mapping(uint256 => Policy) internal policies;
     mapping(uint256 => Bid[]) internal bids;
     mapping(address => uint256) public credits;
+    mapping(address => bool) public approvedOracle;
     bool private locked;
 
     event PolicyRequested(uint256 indexed policyId, address indexed insured, uint256 tokenId, uint256 premium, uint256 minCoverage);
@@ -75,6 +86,7 @@ contract TripInsurance {
     event Settled(uint256 indexed policyId, Status status, int256 value, uint256 fee);
     event Claimed(uint256 indexed policyId, address indexed holder, uint256 amount);
     event Withdrawn(address indexed account, uint256 amount);
+    event OracleSet(address indexed oracle, bool approved);
 
     error NotBookingOwner();
     error InvalidRequest();
@@ -91,6 +103,8 @@ contract TripInsurance {
     error NothingToClaim();
     error TransferFailed();
     error Reentrancy();
+    error NotOwner();
+    error OracleNotApproved();
 
     modifier nonReentrant() {
         if (locked) revert Reentrancy();
@@ -103,8 +117,15 @@ contract TripInsurance {
         if (address(nft_) == address(0) || treasury_ == address(0) || judgePeriod_ == 0) revert InvalidRequest();
         nft = nft_;
         treasury = treasury_;
+        owner = msg.sender;
         minGap = minGap_;
         judgePeriod = judgePeriod_;
+    }
+
+    function setOracle(address oracle, bool approved) external {
+        if (msg.sender != owner) revert NotOwner();
+        approvedOracle[oracle] = approved;
+        emit OracleSet(oracle, approved);
     }
 
     function requestPolicy(uint256 tokenId, Condition calldata condition, uint256 minCoverage, uint64 biddingEnd)
@@ -115,6 +136,7 @@ contract TripInsurance {
         if (nft.ownerOf(tokenId) != msg.sender) revert NotBookingOwner();
         if (msg.value == 0 || minCoverage == 0) revert InvalidRequest();
         if (condition.oracle == address(0) || condition.kind == bytes32(0)) revert InvalidRequest();
+        if (!approvedOracle[condition.oracle]) revert OracleNotApproved();
         Booking memory booking = nft.bookingOf(tokenId);
         if (biddingEnd <= block.timestamp || biddingEnd + minGap > booking.start) revert InvalidRequest();
 
@@ -160,15 +182,19 @@ contract TripInsurance {
         }
 
         Bid[] storage list = bids[policyId];
-        (uint256[] memory order, uint256[] memory prices) = ranked(list);
+        uint256[] memory heap = ranked(list);
+        uint256 size = heap.length;
         uint16 remaining = UNITS;
         uint256 coverage;
-        for (uint256 k; k < order.length && remaining > 0; ++k) {
-            Bid storage bid = list[order[k]];
+        while (size > 0 && remaining > 0) {
+            uint256 top = heap[0];
+            heap[0] = heap[--size];
+            siftDown(heap, 0, size);
+            Bid storage bid = list[INDEX_MASK - (top & INDEX_MASK)];
             uint16 taken = bid.units < remaining ? bid.units : remaining;
             remaining -= taken;
             bid.filled = taken;
-            coverage += uint256(taken) * prices[k];
+            coverage += uint256(taken) * (top >> INDEX_BITS);
         }
 
         uint16 sold = UNITS - remaining;
@@ -257,13 +283,28 @@ contract TripInsurance {
     }
 
     function statusOf(uint256 policyId) external view returns (Status) {
-        Policy storage policy = policies[policyId];
-        Status status = policy.status;
-        if (status == Status.Auction && block.timestamp >= policy.biddingEnd) {
-            status = bids[policyId].length == 0 ? Status.Cancelled : Status.Bound;
+        return currentStatus(policyId, policies[policyId]);
+    }
+
+    function snapshot(address account, uint256 fromId, uint256 limit)
+        external
+        view
+        returns (uint256 time, uint256 credit, uint256 count, PolicyView[] memory views)
+    {
+        time = block.timestamp;
+        credit = credits[account];
+        count = policyCount;
+        uint256 first = fromId == 0 ? 1 : fromId;
+        uint256 size = first > count ? 0 : count - first + 1;
+        if (size > limit) size = limit;
+        views = new PolicyView[](size);
+        for (uint256 k; k < size; ++k) {
+            uint256 policyId = first + k;
+            Policy storage policy = policies[policyId];
+            views[k] = PolicyView({
+                id: policyId, status: currentStatus(policyId, policy), policy: policy, bids: bids[policyId]
+            });
         }
-        if (status == Status.Bound && block.timestamp >= policy.judgingEnd) return Status.Voided;
-        return status;
     }
 
     function bidsOf(uint256 policyId) external view returns (Bid[] memory) {
@@ -294,6 +335,14 @@ contract TripInsurance {
         );
     }
 
+    function currentStatus(uint256 policyId, Policy storage policy) internal view returns (Status status) {
+        status = policy.status;
+        if (status == Status.Auction && block.timestamp >= policy.biddingEnd) {
+            status = bids[policyId].length == 0 ? Status.Cancelled : Status.Bound;
+        }
+        if (status == Status.Bound && block.timestamp >= policy.judgingEnd) status = Status.Voided;
+    }
+
     function advance(uint256 policyId, Policy storage policy) internal {
         if (policy.status == Status.Auction && block.timestamp >= policy.biddingEnd) bind(policyId);
         if (policy.status == Status.Bound && block.timestamp >= policy.judgingEnd) voidPolicy(policyId);
@@ -307,20 +356,28 @@ contract TripInsurance {
         return deposit;
     }
 
-    function ranked(Bid[] storage list) internal view returns (uint256[] memory order, uint256[] memory prices) {
-        order = new uint256[](list.length);
-        prices = new uint256[](list.length);
-        for (uint256 i; i < list.length; ++i) {
-            uint256 price = list[i].unitCoverage;
-            uint256 j = i;
-            while (j > 0 && prices[j - 1] < price) {
-                order[j] = order[j - 1];
-                prices[j] = prices[j - 1];
-                --j;
-            }
-            order[j] = i;
-            prices[j] = price;
+    function ranked(Bid[] storage list) internal view returns (uint256[] memory heap) {
+        uint256 n = list.length;
+        heap = new uint256[](n);
+        for (uint256 i; i < n; ++i) {
+            heap[i] = (list[i].unitCoverage << INDEX_BITS) | (INDEX_MASK - i);
         }
+        for (uint256 i = n / 2; i > 0; --i) {
+            siftDown(heap, i - 1, n);
+        }
+    }
+
+    function siftDown(uint256[] memory heap, uint256 at, uint256 size) internal pure {
+        uint256 value = heap[at];
+        while (true) {
+            uint256 child = 2 * at + 1;
+            if (child >= size) break;
+            if (child + 1 < size && heap[child + 1] > heap[child]) ++child;
+            if (heap[child] <= value) break;
+            heap[at] = heap[child];
+            at = child;
+        }
+        heap[at] = value;
     }
 
     function recover(bytes32 digest, bytes calldata signature) internal pure returns (address) {

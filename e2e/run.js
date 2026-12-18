@@ -1,4 +1,4 @@
-const { parseEther, formatEther, id, Wallet } = require("ethers");
+const { parseEther, formatEther, id, Wallet, ZeroAddress } = require("ethers");
 const { boot } = require("./harness");
 const { STATUS, signObservation } = require("../services/chain");
 const { caseOf } = require("../services/cases");
@@ -158,6 +158,21 @@ async function main() {
     const second = await fetch(`${urls.platform}/faucet`, { method: "POST", body: JSON.stringify({ to: someone }) });
     check(first.status === 200 && second.status === 409, `${first.status}/${second.status}`);
     return `상품 ${cases.length}개, NFT #${booked.tokenId}, 수도꼭지 409`;
+  });
+
+  await scenario("HTTP: 예약 불러오기 · 0 주소 거절", async () => {
+    const post = (path, body) => fetch(`${urls.platform}${path}`, { method: "POST", body: JSON.stringify(body) });
+    const someone = Wallet.createRandom().address;
+    const started = Date.now();
+    const first = await (await post("/bookings/import", { to: someone })).json();
+    const took = Date.now() - started;
+    const [ids] = await chain.nft().bookingsOf(someone);
+    check(first.added === 3 && ids.length === 3, `added ${first.added}, owned ${ids.length}`);
+    const again = await (await post("/bookings/import", { to: someone })).json();
+    check(again.added === 0, `again ${again.added}`);
+    const zero = await post("/bookings", { to: ZeroAddress, case: "ktx" });
+    check(zero.status === 400, `zero ${zero.status}`);
+    return `3개 발급 ${took}ms, 다시 0개, 0 주소 ${zero.status}`;
   });
 
   env.shutdown();
