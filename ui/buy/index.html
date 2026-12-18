@@ -4,14 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>내 여행 보험</title>
-<link rel="stylesheet" href="../app.css?v=20261122g">
+<link rel="stylesheet" href="../app.css?v=20261218a">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
 <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
-<script src="../shared.js?v=20261122g"></script>
+<script src="../shared.js?v=20261218a"></script>
 </head>
 <body>
 <main>
   <div class="top">
     <div class="row" style="gap: 4px;"><button class="back" id="back" hidden aria-label="뒤로">‹</button><h1 id="heading">내 여행 보험</h1></div>
+    <div class="row" style="gap: 6px;">
     <span class="pill"><span class="dot" id="dot"></span>
       <select id="walletMode" aria-label="지갑">
         <option value="4">구매자 #4</option>
@@ -19,12 +21,22 @@
         <option value="presenter">시연자</option>
       </select>
     </span>
+    <a class="swap" id="nav" href="../" aria-label="투자 화면으로 전환"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4 3 8l4 4"/><path d="M3 8h14"/><path d="m17 20 4-4-4-4"/><path d="M21 16H7"/></svg>투자</a>
+    </div>
   </div>
-  <nav class="nav" id="nav"><a class="on" href="./">보험</a><a href="../">투자</a></nav>
 
   <section data-view="home">
+    <div class="hero" id="intro">
+      <span class="tag">여행 보험</span>
+      <div class="big">일정이 틀어지면 <em>보장금</em>을 받아요</div>
+      <ol class="howto">
+        <li>예약 앱에서 내 예약을 불러와요</li>
+        <li>보장 조건과 보험료를 정해 가입해요</li>
+        <li>일정이 틀어지면 보장금을 출금해요</li>
+      </ol>
+    </div>
     <div class="hero" id="hero" hidden>
-      <div class="label">받을 수 있는 금액</div>
+      <span class="tag">받을 수 있는 금액</span>
       <div class="big" id="credits">—</div>
     </div>
     <div class="card" id="gas" hidden><div class="row"><span><span class="title">가스비가 부족해요</span><div class="meta">테스트 ETH를 한 번 받을 수 있어요.</div></span><button class="btn sm" id="gasBtn">받기</button></div></div>
@@ -37,6 +49,7 @@
 
   <section data-view="join" hidden>
     <div class="hero">
+      <span class="tag">보험 가입</span>
       <div class="label"><span id="joinBooking"></span> · 일정이 틀어지면 받는 금액</div>
       <div class="big" id="joinCoverage"></div>
       <div class="kv"><span class="k">지금 내는 보험료</span><span class="v" id="joinPremium" style="font-size: 20px;"></span></div>
@@ -159,7 +172,7 @@
       6: "판정이 없어 보험료를 돌려받아요",
     };
     return `<div class="card"><div class="row"><span class="title">${name}</span>${statusChip(policy.status)}</div>
-      <div class="row"><span class="meta">${lines[policy.status]}</span>${closeButton(policy) || refundButton(policy)}</div></div>`;
+      <div class="row"><span class="meta">${lines[policy.status]}</span>${closeButton(policy) || refundButton(policy)}</div>${track(policy.status)}</div>`;
   }
 
   ctx.refresh = async () => {

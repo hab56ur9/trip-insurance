@@ -4,14 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>보험 투자</title>
-<link rel="stylesheet" href="app.css?v=20261122g">
+<link rel="stylesheet" href="app.css?v=20261218a">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
 <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
-<script src="shared.js?v=20261122g"></script>
+<script src="shared.js?v=20261218a"></script>
 </head>
 <body>
 <main>
   <div class="top">
     <div class="row" style="gap: 4px;"><button class="back" id="back" hidden aria-label="뒤로">‹</button><h1 id="heading">보험 투자</h1></div>
+    <div class="row" style="gap: 6px;">
     <span class="pill"><span class="dot" id="dot"></span>
       <select id="walletMode" aria-label="지갑">
         <option value="5">투자자 alice #5</option>
@@ -21,12 +23,13 @@
         <option value="presenter">시연자</option>
       </select>
     </span>
+    <a class="swap" id="nav" href="buy/" aria-label="보험 화면으로 전환"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4 3 8l4 4"/><path d="M3 8h14"/><path d="m17 20 4-4-4-4"/><path d="M21 16H7"/></svg>보험</a>
+    </div>
   </div>
-  <nav class="nav" id="nav"><a href="buy/">보험</a><a class="on" href="./">투자</a></nav>
 
   <section data-view="home">
     <div class="hero" id="hero">
-      <div class="label">내 지갑</div>
+      <span class="tag">내 지갑</span>
       <div class="big" id="balance">—</div>
       <div class="sub" id="creditLine" hidden></div>
     </div>
@@ -45,19 +48,26 @@
 
   <section data-view="join" hidden>
     <div class="hero">
-      <div class="label">시연에 참여하려면</div>
-      <div class="big">이름을 알려 주세요</div>
-      <div class="sub">이 폰에 지갑이 하나 만들어지고, 시연자가 그 지갑으로 입찰에 쓸 ETH를 보내 줘요.</div>
+      <span class="tag">시연 참여</span>
+      <div class="big">투자자가 되어 <em>보험료</em> 나눠 받기</div>
+      <ol class="howto">
+        <li>이름을 넣으면 이 폰에 지갑이 생겨요</li>
+        <li>시연자가 입찰에 쓸 테스트 ETH를 보내 줘요</li>
+        <li>보험에 입찰하고, 판정이 나면 출금해요</li>
+      </ol>
     </div>
-    <div class="field">
-      <label for="joinName">이름</label>
-      <input id="joinName" maxlength="20" autocomplete="name" placeholder="홍길동">
+    <div class="panel-field">
+      <div class="field">
+        <label for="joinName">이름</label>
+        <input id="joinName" maxlength="20" autocomplete="name" placeholder="홍길동">
+      </div>
     </div>
     <div class="cta"><div class="inner"><button class="btn" id="doJoin">참여하기</button></div></div>
   </section>
 
   <section data-view="bid" hidden>
     <div class="hero">
+      <span class="tag">입찰</span>
       <div class="label" id="bidTitle"></div>
       <div class="row" style="align-items: flex-end;"><div class="big up" id="rate"></div><div id="riskBox"></div></div>
       <div class="sub" id="summary" style="font-size: 15px; color: var(--text-2);"></div>
@@ -127,7 +137,7 @@
     const payable = [4, 5, 6].includes(p.status) && mine.some(({ b, filled }) => !b.claimed && filled > 0);
     const action = refundable || payable ? `<button class="btn sm" data-claim="${p.id}">청구하기</button>` : "";
     return `<div class="card"><div class="row"><span class="title">${esc(p.item?.title || `보험 #${p.id}`)}</span>${statusChip(p.status)}</div>
-      <div class="row"><span class="meta">${summary(p.status, won, deposit)}</span>${action}</div></div>`;
+      <div class="row"><span class="meta">${summary(p.status, won, deposit)}</span>${action}</div>${track(p.status)}</div>`;
   }
 
   const digits = (v) => Number(String(v).replace(/[^0-9]/g, "")) || 0;

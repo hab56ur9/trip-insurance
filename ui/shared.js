@@ -284,6 +284,20 @@ async function setup() {
   return ctx;
 }
 
+const TRACK_STEPS = ["모집", "체결", "판정", "정산"];
+const LOCK_ICON = `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`;
+const TRACK_AT = { 1: [0, ""], 2: [2, ""], 3: [1, "fail"], 4: [3, ""], 5: [3, ""], 6: [2, "fail"] };
+
+function track(status) {
+  const [at, mark] = TRACK_AT[status] || [0, ""];
+  const cells = TRACK_STEPS.map((name, i) => {
+    const state = i < at ? "done" : i === at ? (mark || "now") : "lock";
+    const icon = state === "done" ? "✓" : state === "fail" ? "✕" : state === "lock" ? LOCK_ICON : String(i + 1);
+    return `<span class="track-step ${state}"><i>${icon}</i>${name}</span>`;
+  });
+  return `<div class="track">${cells.join("")}</div>`;
+}
+
 function statusChip(status) {
   return `<span class="chip ${STATUS_CHIP[status]}">${STATUS[status]}</span>`;
 }
@@ -314,6 +328,7 @@ function createViews(titles) {
     window.scrollTo(0, 0);
   };
   $("back").onclick = () => history.back();
+  $("nav").search = location.search;
   window.onpopstate = (e) => show(e.state?.view || "home", false);
   history.replaceState({ view: "home" }, "", location.pathname + location.search);
   return show;
