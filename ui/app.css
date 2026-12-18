@@ -123,8 +123,8 @@ section.enter-forward > .cta, section.enter-back > .cta, section.enter-fade > .c
 .ms-r small { font-size: .62em; font-weight: 700; letter-spacing: 0; }
 .car .card { padding: 20px 18px 16px; }
 .car .card-t { font-size: clamp(17px, 2.3dvh, 19px); line-height: 1.4; }
-.car .ms-list { flex: 1 1 auto; display: grid; grid-template-rows: repeat(3, minmax(var(--ms-h), 1fr)); gap: 0; max-height: calc(3 * var(--ms-h) + 120px); margin: auto 0; padding-top: 8px; }
-.car .ms-list:not(:has(> :nth-child(3))) { grid-template-rows: repeat(2, minmax(var(--ms-h), 1fr)); max-height: calc(2 * var(--ms-h) + 80px); }
+.car .ms-list { flex: 1 1 auto; display: grid; grid-template-rows: repeat(3, var(--ms-h)); align-content: center; gap: 0; margin: auto 0; padding-top: 8px; }
+.car .ms-list:not(:has(> :nth-child(3))) { grid-template-rows: repeat(2, var(--ms-h)); }
 .car .card-foot { margin-top: 0; }
 .car .ms { gap: 10px; padding: 0 10px; border-radius: 0; }
 .car .ms + .ms::before { z-index: 1; left: 24px; top: -50%; height: 100%; }
