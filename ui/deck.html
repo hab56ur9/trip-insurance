@@ -141,7 +141,7 @@ function currentStatus(uint256 policyId, Policy storage policy) internal view re
 
   const query = new URLSearchParams(location.search);
   const SCREENS = location.pathname.endsWith("/deck.html") ? "./" : "./demo/";
-  const SHARED_JS = `${SCREENS}shared.js?v=20261219d`;
+  const SHARED_JS = `${SCREENS}shared.js?v=20261219e`;
   const PASSED = ["network", "rpc", "platform", "oracle"].filter((name) => query.has(name)).map((name) => `&${name}=${encodeURIComponent(query.get(name))}`).join("");
 
   const EVENTS = [
@@ -1502,6 +1502,24 @@ function currentStatus(uint256 policyId, Policy storage policy) internal view re
     { theme: themes.sky.minimal, lang: "ko" },
   );
   pinQr();
+
+  const DECK_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "PageUp", "PageDown"];
+  const pageDeck = (key) => {
+    const root = document.querySelector(".deck");
+    if (!root) return;
+    root.focus({ preventScroll: true });
+    root.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  };
+  addEventListener("message", (e) => {
+    if (e.origin === location.origin && DECK_KEYS.includes(e.data?.deckKey)) pageDeck(e.data.deckKey);
+  });
+  document.addEventListener("keydown", (e) => {
+    const root = document.querySelector(".deck");
+    if (!root || !e.isTrusted || e.target === root || e.target.closest?.("input, textarea, select, [contenteditable]") || !DECK_KEYS.includes(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    pageDeck(e.key);
+  }, true);
 </script>
 </body>
 </html>

@@ -560,6 +560,13 @@ const nav = (() => {
     wired = true;
     addEventListener("popstate", onPop);
     addEventListener("keydown", onKey);
+    if (embedded) addEventListener("keydown", passToDeck);
+  }
+
+  function passToDeck(e) {
+    if (e.defaultPrevented || !["ArrowLeft", "ArrowRight", "PageUp", "PageDown"].includes(e.key) || e.target.closest?.("input, textarea, select")) return;
+    e.preventDefault();
+    window.parent.postMessage({ deckKey: e.key }, location.origin);
   }
 
   const api = {
