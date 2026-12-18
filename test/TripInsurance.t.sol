@@ -2,8 +2,8 @@
 pragma solidity ^0.8.20;
 
 import {Test} from "forge-std/Test.sol";
-import {BookingNFT} from "../src/BookingNFT.sol";
-import {Bid, Comparison, Condition, Policy, Status, TripInsurance} from "../src/TripInsurance.sol";
+import {Booking, BookingNFT} from "../src/BookingNFT.sol";
+import {Bid, Comparison, Condition, Policy, PolicyView, Status, TripInsurance} from "../src/TripInsurance.sol";
 
 contract TripInsuranceTest is Test {
     BookingNFT nft;
@@ -487,5 +487,96 @@ contract TripInsuranceTest is Test {
         insurance.withdraw();
         assertEq(buyer.balance, before + PREMIUM);
         assertEq(insurance.credits(buyer), 0);
+    }
+
+    function assertSnapshotMatchesSingleReads(address account) internal view {
+        (uint256 time, uint256 credit, uint256 count, PolicyView[] memory views) = insurance.snapshot(account, 1, 50);
+        assertEq(time, block.timestamp);
+        assertEq(credit, insurance.credits(account));
+        assertEq(count, insurance.policyCount());
+        assertEq(views.length, count);
+        for (uint256 k; k < views.length; ++k) {
+            assertEq(views[k].id, k + 1);
+            assertEq(uint8(views[k].status), uint8(insurance.statusOf(k + 1)));
+            assertEq(abi.encode(views[k].policy), abi.encode(insurance.policyOf(k + 1)));
+            assertEq(abi.encode(views[k].bids), abi.encode(insurance.bidsOf(k + 1)));
+        }
+    }
+
+    function test_View_SnapshotMatchesSingleReads() public {
+        uint256 bidOn = request();
+        bid(alice, bidOn, 60, 0.12 ether);
+        bid(bob, bidOn, 50, 0.11 ether);
+        uint256 unbid = request();
+        uint256 paid = request();
+        bid(carol, paid, 100, 0.2 ether);
+        vm.prank(buyer);
+        insurance.bind(paid);
+        insurance.settle(paid, 1, signed(paid, 1));
+        biddingEnd += 1 hours;
+        uint256 open = request();
+        vm.warp(biddingEnd - 1 hours);
+        assertSnapshotMatchesSingleReads(buyer);
+        assertSnapshotMatchesSingleReads(carol);
+
+        (,,, PolicyView[] memory views) = insurance.snapshot(buyer, 1, 50);
+        assertEq(uint8(views[bidOn - 1].status), uint8(Status.Bound));
+        assertEq(uint8(views[bidOn - 1].policy.status), uint8(Status.Auction));
+        assertEq(uint8(views[unbid - 1].status), uint8(Status.Cancelled));
+        assertEq(uint8(views[paid - 1].status), uint8(Status.Paid));
+        assertEq(uint8(views[open - 1].status), uint8(Status.Auction));
+        assertEq(views[bidOn - 1].bids.length, 2);
+
+        vm.warp(end + JUDGE_PERIOD);
+        assertSnapshotMatchesSingleReads(buyer);
+        (,,, views) = insurance.snapshot(buyer, 1, 50);
+        assertEq(uint8(views[bidOn - 1].status), uint8(Status.Voided));
+    }
+
+    function test_View_SnapshotPages() public {
+        request();
+        request();
+        request();
+        (,, uint256 count, PolicyView[] memory views) = insurance.snapshot(buyer, 2, 50);
+        assertEq(count, 3);
+        assertEq(views.length, 2);
+        assertEq(views[0].id, 2);
+        assertEq(views[1].id, 3);
+        (,,, views) = insurance.snapshot(buyer, 1, 2);
+        assertEq(views.length, 2);
+        assertEq(views[1].id, 2);
+        (,,, views) = insurance.snapshot(buyer, 0, 1);
+        assertEq(views.length, 1);
+        assertEq(views[0].id, 1);
+        (,,, views) = insurance.snapshot(buyer, 4, 50);
+        assertEq(views.length, 0);
+        (,,, views) = insurance.snapshot(buyer, 1, 0);
+        assertEq(views.length, 0);
+    }
+
+    function test_View_BookingsOfOwner() public {
+        vm.startPrank(issuer);
+        nft.mint(alice, SUBJECT, start, end, 1 ether);
+        uint256 mine = nft.mint(buyer, SUBJECT, start, end, 3 ether);
+        vm.stopPrank();
+        (uint256[] memory ids, Booking[] memory list) = nft.bookingsOf(buyer);
+        assertEq(ids.length, 2);
+        assertEq(ids[0], tokenId);
+        assertEq(ids[1], mine);
+        for (uint256 i; i < ids.length; ++i) {
+            assertEq(abi.encode(list[i]), abi.encode(nft.bookingOf(ids[i])));
+        }
+        vm.prank(buyer);
+        nft.transferFrom(buyer, alice, tokenId);
+        (ids, list) = nft.bookingsOf(buyer);
+        assertEq(ids.length, 1);
+        assertEq(ids[0], mine);
+        assertEq(list[0].amount, 3 ether);
+        (ids,) = nft.bookingsOf(alice);
+        assertEq(ids.length, 2);
+        assertEq(ids[0], tokenId);
+        (ids, list) = nft.bookingsOf(carol);
+        assertEq(ids.length, 0);
+        assertEq(list.length, 0);
     }
 }

@@ -52,6 +52,13 @@ struct Bid {
     uint256 unitCoverage;
 }
 
+struct PolicyView {
+    uint256 id;
+    Status status;
+    Policy policy;
+    Bid[] bids;
+}
+
 contract TripInsurance {
     uint16 public constant UNITS = 100;
     uint256 public constant MAX_BIDS = 200;
@@ -270,13 +277,28 @@ contract TripInsurance {
     }
 
     function statusOf(uint256 policyId) external view returns (Status) {
-        Policy storage policy = policies[policyId];
-        Status status = policy.status;
-        if (status == Status.Auction && block.timestamp >= policy.biddingEnd) {
-            status = bids[policyId].length == 0 ? Status.Cancelled : Status.Bound;
+        return currentStatus(policyId, policies[policyId]);
+    }
+
+    function snapshot(address account, uint256 fromId, uint256 limit)
+        external
+        view
+        returns (uint256 time, uint256 credit, uint256 count, PolicyView[] memory views)
+    {
+        time = block.timestamp;
+        credit = credits[account];
+        count = policyCount;
+        uint256 first = fromId == 0 ? 1 : fromId;
+        uint256 size = first > count ? 0 : count - first + 1;
+        if (size > limit) size = limit;
+        views = new PolicyView[](size);
+        for (uint256 k; k < size; ++k) {
+            uint256 policyId = first + k;
+            Policy storage policy = policies[policyId];
+            views[k] = PolicyView({
+                id: policyId, status: currentStatus(policyId, policy), policy: policy, bids: bids[policyId]
+            });
         }
-        if (status == Status.Bound && block.timestamp >= policy.judgingEnd) return Status.Voided;
-        return status;
     }
 
     function bidsOf(uint256 policyId) external view returns (Bid[] memory) {
@@ -305,6 +327,14 @@ contract TripInsurance {
                 value
             )
         );
+    }
+
+    function currentStatus(uint256 policyId, Policy storage policy) internal view returns (Status status) {
+        status = policy.status;
+        if (status == Status.Auction && block.timestamp >= policy.biddingEnd) {
+            status = bids[policyId].length == 0 ? Status.Cancelled : Status.Bound;
+        }
+        if (status == Status.Bound && block.timestamp >= policy.judgingEnd) status = Status.Voided;
     }
 
     function advance(uint256 policyId, Policy storage policy) internal {

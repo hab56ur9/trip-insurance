@@ -55,6 +55,24 @@ contract BookingNFT {
         return bookings[tokenId];
     }
 
+    function bookingsOf(address owner)
+        external
+        view
+        returns (uint256[] memory tokenIds, Booking[] memory list)
+    {
+        uint256 size = balanceOf[owner];
+        uint256 total = totalMinted;
+        tokenIds = new uint256[](size);
+        list = new Booking[](size);
+        uint256 found;
+        for (uint256 tokenId = 1; tokenId <= total && found < size; ++tokenId) {
+            if (owners[tokenId] != owner) continue;
+            tokenIds[found] = tokenId;
+            list[found] = bookings[tokenId];
+            ++found;
+        }
+    }
+
     function approve(address to, uint256 tokenId) external {
         if (ownerOf(tokenId) != msg.sender) revert NotOwner();
         getApproved[tokenId] = to;
