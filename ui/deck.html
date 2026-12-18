@@ -538,8 +538,8 @@ function currentStatus(uint256 policyId, Policy storage policy) internal view re
 
   const PHONE = { width: 390, height: 740, scale: 0.84 };
   const BIG_PHONE = { width: 375, height: 667, scale: 1 };
-  const phoneBox = (size) => ({ flex: "none", width: size.width * size.scale, height: size.height * size.scale, overflow: "hidden", border: "var(--border-width-default) solid var(--color-border-default)", borderRadius: "var(--radius-card)", background: "#fff" });
-  const phoneFrame = (size) => ({ width: size.width, height: size.height, border: 0, transform: `scale(${size.scale})`, transformOrigin: "0 0" });
+  const phoneBox = (size) => ({ flex: "none", boxSizing: "content-box", width: size.width * size.scale, height: size.height * size.scale, overflow: "hidden", border: "var(--border-width-default) solid var(--color-border-default)", borderRadius: "var(--radius-card)", background: "#fff" });
+  const phoneFrame = (size) => ({ display: "block", width: size.width, height: size.height, border: 0, transform: `scale(${size.scale})`, transformOrigin: "0 0" });
   const screenCss = {
     root: { display: "flex", alignItems: "flex-end", gap: "var(--space-2)" },
     labelled: { display: "flex", flexDirection: "column", gap: "var(--space-2)" },
