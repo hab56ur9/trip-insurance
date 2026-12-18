@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>보험 투자</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
-<link rel="stylesheet" href="app.css?v=20261219c">
+<link rel="stylesheet" href="app.css?v=20261219d">
 <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
-<script src="shared.js?v=20261219b"></script>
+<script src="shared.js?v=20261219d"></script>
 </head>
 <body data-role="investor">
 <main>
@@ -174,6 +174,12 @@
     return { units, won, bidDeposit, deposit, share, claimable: refundable || payable };
   }
 
+  const investorLines = (item) => item ? [
+    `${item.label} ${item.threshold}${item.unit} 이상이면 예치금이 보장금으로 나가요`,
+    "무사하면 예치금과 보험료 몫을 돌려받아요",
+    "배정받지 못한 지분의 예치금은 청구하면 돌려받아요",
+  ] : [];
+
   function investCard(p) {
     const h = holding(p);
     const s = p.status;
@@ -192,7 +198,7 @@
       : s === 1 ? `<span class="hint">마감 ${left(p.policy.biddingEnd, S.now)}</span>`
       : s === 2 && h.won > 0 ? ""
       : `<span class="hint">청구 완료</span>`;
-    return `<div class="card"><span class="card-t">${esc(p.item?.title || `보험 #${p.id}`)}</span><div class="ms-list">${rows}</div><div class="card-foot">${footer}</div></div>`;
+    return `<div class="card"><span class="card-t">${esc(p.item?.title || `보험 #${p.id}`)}</span><div class="ms-list">${rows}</div>${cardDesc(investorLines(p.item))}<div class="card-foot">${footer}</div></div>`;
   }
 
   function openCard(p) {

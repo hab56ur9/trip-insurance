@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>내 여행 보험</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
-<link rel="stylesheet" href="../app.css?v=20261219c">
+<link rel="stylesheet" href="../app.css?v=20261219d">
 <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
-<script src="../shared.js?v=20261219b"></script>
+<script src="../shared.js?v=20261219d"></script>
 </head>
 <body data-role="buyer">
 <main>
@@ -141,9 +141,15 @@
     return start;
   }
 
+  const buyerLines = (item) => item ? [
+    `${item.label} ${item.threshold}${item.unit} 이상이면 보장금을 받아요`,
+    "투자자가 지분을 사면 보장금이 정해져요",
+    "결과는 오라클 관측값으로 자동으로 정해져요",
+  ] : [];
+
   function tripCard(p) {
     const { sold, coverage } = outcome(p);
-    return `<div class="card"><span class="card-t">${esc(p.item?.booking || `보험 #${p.id}`)}</span><div class="ms-list">${steps(p, sold, coverage)}</div><div class="card-foot">${foot(p)}</div></div>`;
+    return `<div class="card"><span class="card-t">${esc(p.item?.booking || `보험 #${p.id}`)}</span><div class="ms-list">${steps(p, sold, coverage)}</div>${cardDesc(buyerLines(p.item))}<div class="card-foot">${foot(p)}</div></div>`;
   }
 
   function bookingRow(b) {

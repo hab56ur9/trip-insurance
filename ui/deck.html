@@ -141,7 +141,7 @@ function currentStatus(uint256 policyId, Policy storage policy) internal view re
 
   const query = new URLSearchParams(location.search);
   const SCREENS = location.pathname.endsWith("/deck.html") ? "./" : "./demo/";
-  const SHARED_JS = `${SCREENS}shared.js?v=20261219b`;
+  const SHARED_JS = `${SCREENS}shared.js?v=20261219d`;
   const PASSED = ["network", "rpc", "platform", "oracle"].filter((name) => query.has(name)).map((name) => `&${name}=${encodeURIComponent(query.get(name))}`).join("");
 
   const EVENTS = [

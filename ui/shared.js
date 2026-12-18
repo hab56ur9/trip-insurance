@@ -1079,6 +1079,10 @@ function allocation(bids) {
   return filled;
 }
 
+function cardDesc(lines) {
+  return lines.length ? `<ol class="card-desc">${lines.map((line) => `<li>${esc(line)}</li>`).join("")}</ol>` : "";
+}
+
 function conditionText(item) {
   return item ? `${item.label} ${item.threshold}${item.unit} 이상이면 지급` : "알 수 없는 조건";
 }
