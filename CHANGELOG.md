@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.9.0](https://github.com/hab56ur9/trip-insurance/compare/trip-insurance-v0.8.3...trip-insurance-v0.9.0) (2026-12-18)
+
+
+### Features
+
+* **contracts:** accept only oracles that the deployer approved ([90492da](https://github.com/hab56ur9/trip-insurance/commit/90492da7b3fae51be4b9b91de90c26e544cbb7cf))
+* **contracts:** read policies and bookings in one call each ([a14d4b6](https://github.com/hab56ur9/trip-insurance/commit/a14d4b62dc273a4261598c81634b54b07577631f))
+* **deck:** pin the join QR to every slide and fold joining into the send step ([af4303e](https://github.com/hab56ur9/trip-insurance/commit/af4303e683f8cf7de18827ddf4d5301e1db72063))
+* **deck:** rebuild the final deck around the grading form ([69f23fb](https://github.com/hab56ur9/trip-insurance/commit/69f23fb55c5eb20dba9124540976f83e3e3ae599))
+* final release — oracle allowlist, one-call reads, heap ranking, deck by grading form ([521e322](https://github.com/hab56ur9/trip-insurance/commit/521e32234b1d388bb63698dc4a72018b74f55dd3))
+* **ui:** restyle the buyer and investor screens with cards, a guide and a progress track ([f7976a2](https://github.com/hab56ur9/trip-insurance/commit/f7976a2de5d070377ea5a45bf7332aabf160c864))
+* **ui:** split roles from the demo, key sheet, stacked carousel, home split ([9327356](https://github.com/hab56ur9/trip-insurance/commit/9327356579bf53bdc2faa50b4f7c4c777ec5a1b3))
+
+
+### Bug Fixes
+
+* **scripts:** run the local chain on 1-second blocks and export the deployed oracle ([f39c4d8](https://github.com/hab56ur9/trip-insurance/commit/f39c4d8637a248e69e389165527210f05d7a8525))
+* **services:** recover the oracle after a failed send and pipeline booking mints ([1188478](https://github.com/hab56ur9/trip-insurance/commit/118847821ed0d3059635733865d02ae64b85e0e2))
+
+
+### Performance Improvements
+
+* **contracts:** rank bids with a heap when binding ([7c405fd](https://github.com/hab56ur9/trip-insurance/commit/7c405fd9101d32ad55ad7b259d1d63916fbf3991))
+* **ui:** read the chain in one call per refresh and confirm writes sooner ([4fa19cf](https://github.com/hab56ur9/trip-insurance/commit/4fa19cfaa0f7a9ee689d3a3bd3b2ca020b2a4d7b))
+
 ## [0.8.3](https://github.com/hab56ur9/trip-insurance/compare/trip-insurance-v0.8.2...trip-insurance-v0.8.3) (2026-11-21)
 
 
