@@ -1,9 +1,9 @@
-const { NonceManager } = require("ethers");
-const { STATUS, signObservation } = require("./chain");
+const { STATUS, signObservation, errorText } = require("./chain");
 const { createJsonServer, RequestError } = require("./http");
 
 const FINAL = ["Paid", "Expired", "Voided", "Cancelled"];
 const AT_LEAST = 0n;
+const WAIT_MS = 30_000;
 
 function outcomeValue(condition, outcome) {
   const threshold = BigInt(condition.threshold);
@@ -11,9 +11,9 @@ function outcomeValue(condition, outcome) {
   return condition.comparison === AT_LEAST ? threshold - 1n : threshold + 1n;
 }
 
-function createOracle({ chain, log = () => {}, blockTime = 12 }) {
+function createOracle({ chain, log = () => {}, blockTime = 1 }) {
   const signer = chain.wallets.oracle;
-  const insurance = chain.insurance(new NonceManager(signer));
+  const insurance = chain.insurance(signer);
   const reports = new Map();
   let busy = false;
 
@@ -35,7 +35,7 @@ function createOracle({ chain, log = () => {}, blockTime = 12 }) {
     const policy = await insurance.policyOf(policyId);
     if (status !== "Bound" || now + blockTime >= Number(policy.judgingEnd)) return;
     const signature = await signObservation(signer, insurance, policyId, value);
-    await (await insurance.settle(policyId, value, signature)).wait();
+    await (await insurance.settle(policyId, value, signature)).wait(1, WAIT_MS);
     reports.delete(policyId);
     log(`oracle settled #${policyId} with ${value}`);
   }
@@ -46,7 +46,7 @@ function createOracle({ chain, log = () => {}, blockTime = 12 }) {
     try {
       const now = await chain.now();
       for (const [policyId, value] of reports) {
-        await settleIfOpen(policyId, value, now).catch((e) => log(`oracle #${policyId}: ${e.shortMessage || e.message}`));
+        await settleIfOpen(policyId, value, now).catch((e) => log(`oracle #${policyId}: ${errorText(e)}`));
       }
     } finally {
       busy = false;
@@ -72,7 +72,7 @@ function createOracle({ chain, log = () => {}, blockTime = 12 }) {
   };
 
   function start(intervalMs = 1000) {
-    const timer = setInterval(() => tick().catch((e) => log(`oracle error: ${e.shortMessage || e.message}`)), intervalMs);
+    const timer = setInterval(() => tick().catch((e) => log(`oracle error: ${errorText(e)}`)), intervalMs);
     return () => clearInterval(timer);
   }
 

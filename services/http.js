@@ -1,4 +1,5 @@
 const http = require("http");
+const { errorText } = require("./chain");
 
 const MAX_BODY = 64 * 1024;
 
@@ -44,8 +45,9 @@ function createJsonServer(routes, log = () => {}) {
       send(res, 200, await route(body, url.searchParams));
     } catch (e) {
       const status = e instanceof RequestError ? e.status : 500;
-      if (status === 500) log(`${req.method} ${url.pathname} failed: ${e.shortMessage || e.message}`);
-      send(res, status, { error: e.shortMessage || e.message });
+      const message = e instanceof RequestError ? e.message : errorText(e);
+      if (status === 500) log(`${req.method} ${url.pathname} failed: ${message}`);
+      send(res, status, { error: message });
     }
   });
 }
