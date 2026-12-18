@@ -43,7 +43,6 @@ const TEST_KEYS = {
   7: "0x4bbbf85ce3377467afe5d46f804f221813b2bb87f24d81f60f1fcdbf7cbf4356",
 };
 
-const PRESENTER = "0xc4DA565aE85053AEc2EF667C28a2AD787CD79bD6";
 const BOOKING_START_AFTER = 1800;
 const BOOKING_DURATION = 60;
 
@@ -133,21 +132,100 @@ function tempKey() {
   }
 }
 
-function presenterKey() {
-  if (!presenterKey.memory) {
-    let shared = "";
+const roleKeys = {
+  get: (role) => {
     try {
-      shared = window.parent !== window ? window.parent.tripPresenterKey || "" : "";
-    } catch {}
-    const key = shared || prompt(`시연자 지갑 ${PRESENTER.slice(0, 6)}…${PRESENTER.slice(-4)}의 서명 키`)?.trim();
-    let address = "";
+      return sessionStorage.getItem(`trip.key.${role}`) || "";
+    } catch {
+      return roleKeys[`memory.${role}`] || "";
+    }
+  },
+  set: (role, key) => {
     try {
-      address = new ethers.Wallet(key).address;
+      sessionStorage.setItem(`trip.key.${role}`, key);
+    } catch {
+      roleKeys[`memory.${role}`] = key;
+    }
+  },
+  clear: (role) => {
+    try {
+      sessionStorage.removeItem(`trip.key.${role}`);
     } catch {}
-    if (address !== PRESENTER) throw new Error("시연자 지갑의 키가 아니에요");
-    presenterKey.memory = key;
+    delete roleKeys[`memory.${role}`];
+  },
+};
+
+function injectedKey(role) {
+  try {
+    return (window.parent !== window && window.parent.tripKeys?.[role]) || window.tripKeys?.[role] || "";
+  } catch {
+    return window.tripKeys?.[role] || "";
   }
-  return presenterKey.memory;
+}
+
+function askKey(label) {
+  return new Promise((resolve) => {
+    const bg = Object.assign(document.createElement("div"), { className: "sheet-bg on" });
+    const sheet = Object.assign(document.createElement("div"), { className: "sheet on" });
+    sheet.innerHTML = `<h3>${esc(label)} 서명 키</h3>
+      <div class="meta">이 탭에서만 쓰고, 탭을 닫으면 지워져요.</div>
+      <div class="field"><input type="password" autocomplete="off" spellcheck="false" placeholder="0x…" aria-label="${esc(label)} 서명 키"></div>
+      <div class="row" style="gap: 8px;"><button class="btn ghost" data-act="cancel">취소</button><button class="btn" data-act="ok">확인</button></div>`;
+    const input = sheet.querySelector("input");
+    const close = (value) => {
+      bg.remove();
+      sheet.remove();
+      resolve(value);
+    };
+    sheet.querySelector('[data-act="ok"]').onclick = () => close(input.value.trim());
+    sheet.querySelector('[data-act="cancel"]').onclick = () => close("");
+    bg.onclick = () => close("");
+    input.onkeydown = (e) => e.key === "Enter" && close(input.value.trim());
+    document.body.append(bg, sheet);
+    input.focus();
+  });
+}
+
+async function roleKey(role, label) {
+  const known = injectedKey(role) || roleKeys.get(role);
+  if (known) return known;
+  const key = await askKey(label);
+  if (!key) throw new Error(`${label} 키를 넣지 않았어요`);
+  try {
+    new ethers.Wallet(key);
+  } catch {
+    throw new Error(`${label}의 키 형식이 아니에요`);
+  }
+  roleKeys.set(role, key);
+  return key;
+}
+
+function serverIssuer() {
+  return { issue: (to) => api(PLATFORM, "/bookings/import", { to }) };
+}
+
+function pageIssuer(ctx) {
+  return {
+    issue: async (to, onProgress) => {
+      const signer = new ethers.Wallet(await roleKey("issuer", "발급사"), ctx.provider);
+      if (signer.address !== (await ctx.nft.issuer())) {
+        roleKeys.clear("issuer");
+        throw new Error("예약 NFT의 발급사 키가 아니에요");
+      }
+      const now = await ctx.now();
+      const [owned, policies] = await Promise.all([ctx.bookingsOf(to), ctx.policies()]);
+      const insured = new Set(policies.filter((p) => p.policy.insured === to).map((p) => Number(p.policy.tokenId)));
+      const open = new Set(owned.filter((b) => !insured.has(b.tokenId) && Number(b.booking.start) - now > BOOKING_START_AFTER / 2).map((b) => b.booking.subject));
+      const nft = new ethers.Contract(ctx.config.nft, NFT_ABI, signer);
+      const missing = ctx.cases.filter((item) => !open.has(item.subjectId));
+      for (const [i, item] of missing.entries()) {
+        onProgress(i + 1, missing.length);
+        const start = now + BOOKING_START_AFTER;
+        await (await nft.mint(to, item.subjectId, start, start + BOOKING_DURATION, ethers.parseEther(item.amountEth))).wait();
+      }
+      return { added: missing.length };
+    },
+  };
 }
 
 class PatientProvider extends ethers.JsonRpcProvider {
@@ -180,31 +258,31 @@ async function setup() {
   ctx.read = new ethers.Contract(config.insurance, INSURANCE_ABI, provider);
   ctx.nft = new ethers.Contract(config.nft, NFT_ABI, provider);
 
-  ctx.connect = () => {
-    const key = select.value === "temp" ? tempKey() : select.value === "presenter" ? presenterKey() : TEST_KEYS[select.value];
+  ctx.connect = async () => {
+    const key = select.value === "temp" ? tempKey() : select.value === "key" ? await roleKey("wallet", "내 지갑") : TEST_KEYS[select.value];
     ctx.wallet = new ethers.Wallet(key, provider);
     ctx.address = ctx.wallet.address;
     ctx.write = new ethers.Contract(config.insurance, INSURANCE_ABI, ctx.wallet);
     $("dot").className = "dot on";
   };
   if (select) {
-    if (!config.local) [...select.options].filter((o) => o.value !== "temp" && o.value !== "presenter").forEach((o) => o.remove());
+    if (!config.local) [...select.options].filter((o) => o.value !== "temp" && o.value !== "key").forEach((o) => o.remove());
     const offered = (value) => [...select.options].some((o) => o.value === value);
-    const use = () => {
-      if (select.value !== "presenter") store("trip.wallet", select.value);
+    const use = async () => {
+      if (select.value !== "key") store("trip.wallet", select.value);
       try {
-        ctx.connect();
+        await ctx.connect();
       } catch (e) {
         toast(e.message, true);
         select.value = "temp";
-        ctx.connect();
+        await ctx.connect();
       }
     };
     select.value = [QUERY.get("wallet"), stored("trip.wallet"), "temp"].find(offered) || select.value;
-    if (QUERY.get("wallet")) use();
-    else ctx.connect();
-    select.addEventListener("change", () => {
-      use();
+    if (QUERY.get("wallet")) await use();
+    else await ctx.connect();
+    select.addEventListener("change", async () => {
+      await use();
       ctx.refresh?.();
     });
   }
@@ -250,22 +328,8 @@ async function setup() {
     return [...tokens].filter(([, token]) => token.owner === address).map(([tokenId, token]) => ({ tokenId, booking: token.booking }));
   };
 
-  ctx.importBookings = async (onProgress = () => {}) => {
-    if (NETWORK === "local") return api(PLATFORM, "/bookings/import", { to: ctx.address });
-    if ((await ctx.nft.issuer()) !== ctx.address) throw new Error("예약은 시연자 지갑으로만 불러올 수 있어요");
-    const now = await ctx.now();
-    const [mine, policies] = await Promise.all([ctx.bookingsOf(ctx.address), ctx.policies()]);
-    const insured = new Set(policies.filter((p) => p.policy.insured === ctx.address).map((p) => Number(p.policy.tokenId)));
-    const open = new Set(mine.filter((b) => !insured.has(b.tokenId) && Number(b.booking.start) - now > BOOKING_START_AFTER / 2).map((b) => b.booking.subject));
-    const nft = new ethers.Contract(config.nft, NFT_ABI, ctx.wallet);
-    const missing = cases.filter((item) => !open.has(item.subjectId));
-    for (const [i, item] of missing.entries()) {
-      onProgress(i + 1, missing.length);
-      const start = now + BOOKING_START_AFTER;
-      await (await nft.mint(ctx.address, item.subjectId, start, start + BOOKING_DURATION, ethers.parseEther(item.amountEth))).wait();
-    }
-    return { added: missing.length };
-  };
+  ctx.issuer = NETWORK === "local" ? serverIssuer() : pageIssuer(ctx);
+  ctx.importBookings = (onProgress = () => {}) => ctx.issuer.issue(ctx.address, onProgress);
 
   ctx.gasBanner = async () => {
     if (NETWORK !== "local" || config.participants) return;
@@ -284,18 +348,42 @@ async function setup() {
   return ctx;
 }
 
-const TRACK_STEPS = ["모집", "체결", "판정", "정산"];
-const LOCK_ICON = `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`;
-const TRACK_AT = { 1: [0, ""], 2: [2, ""], 3: [1, "fail"], 4: [3, ""], 5: [3, ""], 6: [2, "fail"] };
+const LOCK_ICON = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`;
 
-function track(status) {
-  const [at, mark] = TRACK_AT[status] || [0, ""];
-  const cells = TRACK_STEPS.map((name, i) => {
-    const state = i < at ? "done" : i === at ? (mark || "now") : "lock";
-    const icon = state === "done" ? "✓" : state === "fail" ? "✕" : state === "lock" ? LOCK_ICON : String(i + 1);
-    return `<span class="track-step ${state}"><i>${icon}</i>${name}</span>`;
+function missionStep(state, n, label, right = "") {
+  const dot = state === "done" ? "✓" : state === "fail" ? "✕" : state === "lock" ? LOCK_ICON : n;
+  return `<div class="ms ${state}"><span class="ms-dot">${dot}</span><span class="ms-l">${label}</span><span class="ms-r">${right}</span></div>`;
+}
+
+const carouselAt = {};
+
+function carousel(id, slides) {
+  if (slides.length <= 1) return slides.join("");
+  const at = Math.min(carouselAt[id] || 0, slides.length - 1);
+  const dots = slides.map((_, i) => `<button type="button" class="${i === at ? "on" : ""}" aria-label="${i + 1}번째"></button>`).join("");
+  return `<div class="car" data-car="${id}"><div class="car-stack${slides.length > 2 ? " deep" : ""}"><div class="car-track">${slides.map((s, i) => `<div class="car-slide${i === at ? " on" : ""}">${s}</div>`).join("")}</div></div><div class="car-dots">${dots}</div></div>`;
+}
+
+function bindCarousels() {
+  document.querySelectorAll("[data-car]").forEach((el) => {
+    const id = el.dataset.car;
+    const track = el.querySelector(".car-track");
+    const dots = [...el.querySelectorAll(".car-dots button")];
+    const slides = [...el.querySelectorAll(".car-slide")];
+    const step = () => slides[1].offsetLeft - slides[0].offsetLeft;
+    const show = (i) => {
+      dots.forEach((d, k) => d.classList.toggle("on", k === i));
+      slides.forEach((s, k) => s.classList.toggle("on", k === i));
+    };
+    track.scrollLeft = Math.min(carouselAt[id] || 0, dots.length - 1) * step();
+    track.onscroll = () => {
+      const i = Math.min(dots.length - 1, Math.round(track.scrollLeft / step()));
+      if (i === carouselAt[id]) return;
+      carouselAt[id] = i;
+      show(i);
+    };
+    dots.forEach((d, i) => (d.onclick = () => track.scrollTo({ left: i * step(), behavior: "smooth" })));
   });
-  return `<div class="track">${cells.join("")}</div>`;
 }
 
 function statusChip(status) {
@@ -322,7 +410,6 @@ function createViews(titles) {
   const show = (name, push = true) => {
     document.querySelectorAll("[data-view]").forEach((el) => (el.hidden = el.dataset.view !== name));
     $("back").hidden = name === "home";
-    $("nav").hidden = name !== "home";
     $("heading").textContent = titles[name];
     if (push) history.pushState({ view: name }, "", `#${name}`);
     window.scrollTo(0, 0);

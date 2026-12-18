@@ -295,10 +295,12 @@
   };
 
   const presenter = { key: "", listeners: new Set() };
-  window.tripPresenterKey = "";
+  const PRESENTER = "0xc4DA565aE85053AEc2EF667C28a2AD787CD79bD6";
+  window.tripKeys = {};
   const setPresenter = (key) => {
     if (presenter.key === key) return;
-    presenter.key = window.tripPresenterKey = key;
+    presenter.key = key;
+    window.tripKeys = key ? { wallet: key, issuer: key, oracle: key } : {};
     presenter.listeners.forEach((listen) => listen(key));
   };
   function usePresenter() {
@@ -372,7 +374,7 @@
     const key = usePresenter();
     return h("div", { style: { ...flowCss.screen, ...style }, onKeyDown: stop, onPointerDown: stop },
       h("div", { style: box },
-        h("iframe", { key: `${version}-${key ? "presenter" : "temp"}`, src: `${SCREENS}${path}?${key ? "wallet=presenter" : "wallet=temp&join=off"}`, title, loading: "lazy", style: frame })),
+        h("iframe", { key: `${version}-${key ? "presenter" : "temp"}`, src: `${SCREENS}${path}?${key ? "wallet=key" : "wallet=temp&join=off"}`, title, loading: "lazy", style: frame })),
       h(Button, { variant: "secondary", onClick: () => setVersion((v) => v + 1) }, "새로고침"));
   }
 
