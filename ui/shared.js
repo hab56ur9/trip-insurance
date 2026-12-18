@@ -120,7 +120,9 @@ async function api(base, path, body) {
 
 function toast(message, error = false) {
   const el = $("toast");
+  if (!el) return;
   el.textContent = message;
+  el.setAttribute("role", error ? "alert" : "status");
   el.className = `toast on${error ? " err" : ""}`;
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => (el.className = "toast"), error ? 4200 : 2400);
@@ -196,39 +198,44 @@ function injectedKey(role) {
   }
 }
 
-function askKey(label) {
-  return new Promise((resolve) => {
-    const bg = Object.assign(document.createElement("div"), { className: "sheet-bg on" });
-    const sheet = Object.assign(document.createElement("div"), { className: "sheet on" });
-    sheet.innerHTML = `<h3>${esc(label)} 서명 키</h3>
-      <div class="meta">이 탭에서만 쓰고, 탭을 닫으면 지워져요.</div>
-      <div class="field"><input type="password" autocomplete="off" spellcheck="false" placeholder="0x…" aria-label="${esc(label)} 서명 키"></div>
-      <div class="row" style="gap: 8px;"><button class="btn ghost" data-act="cancel">취소</button><button class="btn" data-act="ok">확인</button></div>`;
-    const input = sheet.querySelector("input");
-    const close = (value) => {
-      bg.remove();
-      sheet.remove();
-      resolve(value);
-    };
-    sheet.querySelector('[data-act="ok"]').onclick = () => close(input.value.trim());
-    sheet.querySelector('[data-act="cancel"]').onclick = () => close("");
-    bg.onclick = () => close("");
-    input.onkeydown = (e) => e.key === "Enter" && close(input.value.trim());
-    document.body.append(bg, sheet);
-    input.focus();
-  });
+const KEY_CHECKS = {};
+
+function askKey(label, check) {
+  return sheet({
+    id: "key",
+    title: `${label} 서명 키`,
+    hint: "이 탭에서만 쓰고, 탭을 닫으면 지워져요.",
+    body: `<div class="field"><input type="password" autocomplete="off" spellcheck="false" placeholder="0x…" aria-label="${esc(label)} 서명 키" enterkeyhint="done"></div>`,
+    actions: [{ id: "cancel", label: "취소", ghost: true }, { id: "ok", label: "확인" }],
+    focus: "input",
+    onOpen(ctl, act) {
+      const input = ctl.el.querySelector("input");
+      input.addEventListener("keydown", (e) => e.key === "Enter" && act("ok", ctl.el.querySelector('[data-act="ok"]')));
+    },
+    async onAction(name, ctl, button) {
+      const key = ctl.el.querySelector("input").value.trim();
+      let wallet;
+      try {
+        wallet = new ethers.Wallet(key);
+      } catch {
+        return ctl.error(`${label}의 키 형식이 아니에요`);
+      }
+      if (check) {
+        const state = busy(button, "확인");
+        const problem = await check(wallet).catch(() => "");
+        state.done();
+        if (problem) return ctl.error(problem);
+      }
+      return ctl.close(key);
+    },
+  }).then((key) => key || "");
 }
 
 async function roleKey(role, label) {
   const known = injectedKey(role) || roleKeys.get(role);
   if (known) return known;
-  const key = await askKey(label);
-  if (!key) throw new Error(`${label} 키를 넣지 않았어요`);
-  try {
-    new ethers.Wallet(key);
-  } catch {
-    throw new Error(`${label}의 키 형식이 아니에요`);
-  }
+  const key = await askKey(label, KEY_CHECKS[role]);
+  if (!key) throw Object.assign(new Error(`${label} 키를 넣지 않았어요`), { cancelled: true });
   roleKeys.set(role, key);
   return key;
 }
@@ -306,48 +313,50 @@ async function setup() {
   ctx.read = new ethers.Contract(config.insurance, INSURANCE_ABI, provider);
   ctx.nft = new ethers.Contract(config.nft, NFT_ABI, provider);
 
-  ctx.connect = async () => {
-    const key = select.value === "temp" ? tempKey() : select.value === "key" ? await roleKey("wallet", "내 지갑") : TEST_KEYS[select.value];
+  ctx.connect = async (mode = select?.value || "temp") => {
+    const key = mode === "temp" ? tempKey() : mode === "key" ? await roleKey("wallet", "내 지갑") : TEST_KEYS[mode];
     ctx.wallet = new ethers.Wallet(key, provider);
     ctx.address = ctx.wallet.address;
     ctx.write = new ethers.Contract(config.insurance, INSURANCE_ABI, ctx.wallet);
-    $("dot").className = "dot on";
+    ctx.walletMode = mode;
+    if ($("dot")) $("dot").className = "dot on";
   };
   if (select) {
     if (!config.local) [...select.options].filter((o) => o.value !== "temp" && o.value !== "key").forEach((o) => o.remove());
     const offered = (value) => [...select.options].some((o) => o.value === value);
-    const use = async () => {
-      if (select.value !== "key") store("trip.wallet", select.value);
+    const remember = `trip.wallet.${document.body.dataset.role || "page"}`;
+    ctx.useWallet = async (mode) => {
       try {
-        await ctx.connect();
+        await ctx.connect(mode);
       } catch (e) {
-        toast(e.message, true);
-        select.value = "temp";
-        await ctx.connect();
+        if (!ctx.wallet) await ctx.connect("temp");
+        if (!e.cancelled) toast(e.message, true);
       }
+      select.value = ctx.walletMode;
+      if (ctx.walletMode !== "key") store(remember, ctx.walletMode);
+      walletChip(ctx);
+      return ctx.walletMode === mode;
     };
-    select.value = [QUERY.get("wallet"), stored("trip.wallet"), "temp"].find(offered) || select.value;
-    if (QUERY.get("wallet")) await use();
-    else await ctx.connect();
+    await ctx.useWallet([QUERY.get("wallet"), stored(remember), "temp"].find(offered) || "temp");
     select.addEventListener("change", async () => {
-      await use();
-      ctx.refresh?.();
+      if (select.value !== ctx.walletMode && (await ctx.useWallet(select.value))) ctx.refresh?.();
     });
   }
 
   ctx.caseOf = (subject) => cases.find((c) => c.subjectId === subject);
   ctx.now = async () => Number((await provider.getBlock("latest")).timestamp);
 
-  ctx.send = async (label, run) => {
+  ctx.sendTx = async (button, run, { onError = (text) => toast(text, true) } = {}) => {
+    const state = busy(button, "보내는 중…");
     try {
-      const tx = await run();
-      toast(`${label} 보내는 중…`);
-      await tx.wait();
-      toast(`${label} 완료`);
-      return true;
+      const tx = await run(state.set);
+      state.set("블록을 기다리는 중…");
+      return (await tx.wait()) || { status: 1 };
     } catch (e) {
-      toast(reason(e, ctx.read.interface), true);
-      return false;
+      onError(e?.code === "INSUFFICIENT_FUNDS" ? "잔액이 부족해요" : reason(e, ctx.read.interface));
+      return null;
+    } finally {
+      state.done();
     }
   };
 
@@ -396,42 +405,601 @@ async function setup() {
   return ctx;
 }
 
-const LOCK_ICON = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`;
+const ICON = {
+  check: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>`,
+  cross: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>`,
+  lock: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`,
+  back: `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>`,
+  next: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>`,
+  down: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`,
+  swap: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4 3 8l4 4"/><path d="M3 8h14"/><path d="m17 20 4-4-4-4"/><path d="M21 16H7"/></svg>`,
+  minus: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>`,
+  plus: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`,
+};
 
-function missionStep(state, n, label, right = "") {
-  const dot = state === "done" ? "✓" : state === "fail" ? "✕" : state === "lock" ? LOCK_ICON : n;
-  return `<div class="ms ${state}"><span class="ms-dot">${dot}</span><span class="ms-l">${label}</span><span class="ms-r">${right}</span></div>`;
-}
+const short = (address) => (address ? `${address.slice(0, 6)}…${address.slice(-4)}` : "");
+const PAID_OUT = new ethers.Interface(["event Withdrawn(address indexed account, uint256 amount)"]);
+const withdrawn = (receipt, fallback) => {
+  for (const log of receipt?.logs || []) {
+    try {
+      const parsed = PAID_OUT.parseLog(log);
+      if (parsed) return parsed.args.amount;
+    } catch {}
+  }
+  return fallback;
+};
+const RESERVE = { local: "0.001", public: "0.00002" };
+const gasReserve = (config) => ethers.parseEther(config.local ? RESERVE.local : RESERVE.public);
 
-const carouselAt = {};
-
-function carousel(id, slides) {
-  if (slides.length <= 1) return slides.join("");
-  const at = Math.min(carouselAt[id] || 0, slides.length - 1);
-  const dots = slides.map((_, i) => `<button type="button" class="${i === at ? "on" : ""}" aria-label="${i + 1}번째"></button>`).join("");
-  return `<div class="car" data-car="${id}"><div class="car-stack${slides.length > 2 ? " deep" : ""}"><div class="car-track">${slides.map((s, i) => `<div class="car-slide${i === at ? " on" : ""}">${s}</div>`).join("")}</div></div><div class="car-dots">${dots}</div></div>`;
-}
-
-function bindCarousels() {
-  document.querySelectorAll("[data-car]").forEach((el) => {
-    const id = el.dataset.car;
-    const track = el.querySelector(".car-track");
-    const dots = [...el.querySelectorAll(".car-dots button")];
-    const slides = [...el.querySelectorAll(".car-slide")];
-    const step = () => slides[1].offsetLeft - slides[0].offsetLeft;
-    const show = (i) => {
-      dots.forEach((d, k) => d.classList.toggle("on", k === i));
-      slides.forEach((s, k) => s.classList.toggle("on", k === i));
-    };
-    track.scrollLeft = Math.min(carouselAt[id] || 0, dots.length - 1) * step();
-    track.onscroll = () => {
-      const i = Math.min(dots.length - 1, Math.round(track.scrollLeft / step()));
-      if (i === carouselAt[id]) return;
-      carouselAt[id] = i;
-      show(i);
-    };
-    dots.forEach((d, i) => (d.onclick = () => track.scrollTo({ left: i * step(), behavior: "smooth" })));
+function fillIcons(root = document) {
+  root.querySelectorAll("[data-icon]").forEach((el) => {
+    if (el.dataset.filled) return;
+    el.dataset.filled = "1";
+    el.insertAdjacentHTML("afterbegin", ICON[el.dataset.icon] || "");
   });
+}
+
+const painted = new WeakMap();
+function paint(el, html) {
+  if (!el || painted.get(el) === html) return false;
+  painted.set(el, html);
+  el.innerHTML = html;
+  return true;
+}
+
+function session(key, value) {
+  try {
+    if (value === undefined) return sessionStorage.getItem(key);
+    sessionStorage.setItem(key, value);
+  } catch {}
+  return null;
+}
+
+const nav = (() => {
+  let embedded = false;
+  try {
+    embedded = window.top !== window.self;
+  } catch {
+    embedded = true;
+  }
+  const stack = [];
+  const sheets = new Map();
+  const waiters = [];
+  const scrolls = {};
+  let titles = {};
+  let first = "home";
+  let wired = false;
+  const state = (view, depth = 0, pages = 0, sheet = "") => ({ trip: 1, view, depth, pages, sheet });
+  let cur = state("home");
+
+  function paintView(next, dir) {
+    document.querySelectorAll("section[data-view]").forEach((el) => {
+      const on = el.dataset.view === next.view;
+      el.hidden = !on;
+      if (!on || !dir) return;
+      el.classList.remove("enter-forward", "enter-back", "enter-fade");
+      void el.offsetWidth;
+      el.classList.add(`enter-${dir}`);
+    });
+    document.body.dataset.screen = next.view;
+    if ($("back")) $("back").hidden = next.pages === 0;
+    if ($("heading")) $("heading").textContent = titles[next.view] || "";
+    if ($("toast")) $("toast").className = "toast";
+  }
+
+  function settle() {
+    for (const waiter of waiters.slice()) {
+      if (!waiter.test()) continue;
+      waiters.splice(waiters.indexOf(waiter), 1);
+      waiter.resolve();
+    }
+  }
+
+  function wait(test) {
+    return new Promise((resolve) => {
+      if (test()) return resolve();
+      const waiter = { test, resolve };
+      waiters.push(waiter);
+      setTimeout(() => {
+        const at = waiters.indexOf(waiter);
+        if (at < 0) return;
+        waiters.splice(at, 1);
+        resolve();
+      }, 1500);
+    });
+  }
+
+  function apply(next, dir) {
+    const before = cur;
+    cur = next;
+    if (before.sheet && before.sheet !== next.sheet) {
+      const open = sheets.get(before.sheet);
+      sheets.delete(before.sheet);
+      open?.hide();
+    }
+    if (next.view !== before.view) {
+      scrolls[before.view] = window.scrollY;
+      paintView(next, dir);
+      window.scrollTo(0, dir === "back" ? scrolls[next.view] || 0 : 0);
+      if (dir && document.activeElement !== document.body && !document.activeElement?.closest(".sheet")) $("heading")?.focus({ preventScroll: true });
+    }
+    settle();
+  }
+
+  function onPop(e) {
+    if (embedded) return;
+    const next = e.state?.trip ? e.state : state(first);
+    if (next.sheet && !sheets.has(next.sheet)) {
+      cur = { ...next };
+      history.back();
+      return;
+    }
+    apply(next, next.depth < cur.depth ? "back" : "forward");
+  }
+
+  function onKey(e) {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    if (!cur.sheet && cur.pages === 0) return;
+    e.preventDefault();
+    api.back();
+  }
+
+  function wire() {
+    if (wired) return;
+    wired = true;
+    addEventListener("popstate", onPop);
+    addEventListener("keydown", onKey);
+  }
+
+  const api = {
+    embedded,
+    init(viewTitles, start = "home") {
+      titles = viewTitles;
+      first = start;
+      wire();
+      fillIcons();
+      const prior = embedded ? null : history.state;
+      cur = state(start);
+      paintView(cur);
+      if (prior?.trip && prior.depth > 0) history.go(-prior.depth);
+      else if (!embedded) history.replaceState(cur, "", location.pathname + location.search);
+      if ($("back")) $("back").onclick = () => api.back();
+    },
+    push(view) {
+      const next = state(view, cur.depth + 1, cur.pages + 1);
+      if (embedded) stack.push(cur);
+      else history.pushState(next, "");
+      apply(next, "forward");
+    },
+    replace(view) {
+      const next = { ...cur, view, sheet: "" };
+      if (!embedded) history.replaceState(next, "");
+      apply(next, "fade");
+    },
+    back() {
+      if (cur.depth === 0) return Promise.resolve();
+      const target = cur.depth - 1;
+      const done = wait(() => cur.depth <= target);
+      if (embedded) {
+        const prev = stack.pop();
+        if (prev) apply(prev, "back");
+      } else history.back();
+      return done;
+    },
+    home() {
+      if (cur.depth === 0) return Promise.resolve();
+      const done = wait(() => cur.depth === 0);
+      if (embedded) {
+        const root = stack[0];
+        stack.length = 0;
+        apply(root, "back");
+      } else history.go(-cur.depth);
+      return done;
+    },
+    openSheet(id, handle) {
+      wire();
+      const next = { ...cur, depth: cur.depth + 1, sheet: id };
+      sheets.set(id, handle);
+      if (embedded) stack.push(cur);
+      else history.pushState(next, "");
+      cur = next;
+    },
+    closeSheet(id) {
+      return cur.sheet === id ? api.back() : Promise.resolve();
+    },
+    get view() {
+      return cur.view;
+    },
+    get depth() {
+      return cur.depth;
+    },
+  };
+  return api;
+})();
+
+function keepFocusInside(e, root) {
+  const items = [...root.querySelectorAll("button, input, [tabindex]:not([tabindex='-1'])")].filter((x) => !x.disabled && !x.hidden && x.offsetParent !== null);
+  if (!items.length) return;
+  const head = items[0];
+  const tail = items[items.length - 1];
+  if (e.shiftKey && (document.activeElement === head || document.activeElement === root)) {
+    e.preventDefault();
+    tail.focus();
+  } else if (!e.shiftKey && document.activeElement === tail) {
+    e.preventDefault();
+    head.focus();
+  }
+}
+
+function sheet({ id, title, hint = "", body = "", actions = [], onOpen, onAction, focus = "primary" }) {
+  return new Promise((resolve) => {
+    const opener = document.activeElement;
+    const bg = Object.assign(document.createElement("div"), { className: "sheet-bg" });
+    const el = Object.assign(document.createElement("div"), { className: "sheet", tabIndex: -1 });
+    el.setAttribute("role", "dialog");
+    el.setAttribute("aria-modal", "true");
+    el.setAttribute("aria-labelledby", `${id}-title`);
+    const buttons = actions.map((a) => `<button type="button" class="btn${a.ghost ? " ghost" : ""}" data-act="${a.id}"${a.hidden ? " hidden" : ""}>${esc(a.label)}</button>`).join("");
+    el.innerHTML = `<div class="grab" aria-hidden="true"></div><h3 id="${id}-title">${esc(title)}</h3>${hint ? `<p class="sheet-hint">${esc(hint)}</p>` : ""}${body}<div class="sheet-err" role="alert"></div>${buttons ? `<div class="sheet-act">${buttons}</div>` : ""}`;
+    let value = null;
+    let closed = false;
+    const hide = () => {
+      if (closed) return;
+      closed = true;
+      bg.classList.remove("on");
+      el.classList.remove("on");
+      document.body.classList.remove("sheet-open");
+      setTimeout(() => {
+        bg.remove();
+        el.remove();
+      }, 320);
+      if (opener?.isConnected && opener !== document.body) opener.focus?.({ preventScroll: true });
+      resolve(value);
+    };
+    const ctl = {
+      el,
+      get open() {
+        return !closed;
+      },
+      error(text) {
+        if (closed) {
+          if (text) toast(text, true);
+          return;
+        }
+        el.querySelector(".sheet-err").textContent = text || "";
+      },
+      close(result = null) {
+        if (closed) return Promise.resolve();
+        value = result;
+        return nav.closeSheet(id);
+      },
+    };
+    const act = async (name, button) => {
+      if (closed) return;
+      if (!name || name === "cancel") return ctl.close(null);
+      ctl.error("");
+      if (onAction) return onAction(name, ctl, button);
+      return ctl.close(name);
+    };
+    bg.addEventListener("click", () => ctl.close(null));
+    el.addEventListener("keydown", (e) => e.key === "Tab" && keepFocusInside(e, el));
+    el.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => act(b.dataset.act, b)));
+    fillIcons(el);
+    document.body.append(bg, el);
+    document.body.classList.add("sheet-open");
+    nav.openSheet(id, { hide });
+    onOpen?.(ctl, act);
+    requestAnimationFrame(() => {
+      bg.classList.add("on");
+      el.classList.add("on");
+      const target = focus === "input" ? el.querySelector("input") : focus === "primary" ? el.querySelector(".sheet-act .btn:not(.ghost):not([hidden])") : null;
+      (target || el).focus({ preventScroll: true });
+    });
+  });
+}
+
+function busy(button, text) {
+  const idle = button.innerHTML;
+  const label = (next) => (button.innerHTML = `<span class="spin" aria-hidden="true"></span><span>${esc(next)}</span>`);
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  label(text);
+  busy.count = (busy.count || 0) + 1;
+  let open = true;
+  return {
+    set: label,
+    done() {
+      if (!open) return;
+      open = false;
+      busy.count -= 1;
+      button.disabled = false;
+      button.removeAttribute("aria-busy");
+      button.innerHTML = idle;
+    },
+  };
+}
+
+function pop(text, amount = "", note = "") {
+  let el = $("pop");
+  if (!el) {
+    el = Object.assign(document.createElement("div"), { id: "pop", className: "pop" });
+    el.setAttribute("role", "status");
+    el.setAttribute("aria-live", "polite");
+    document.body.append(el);
+  }
+  el.innerHTML = `<div class="pop-card"><span class="pop-ic">${ICON.check}</span><b>${esc(text)}</b>${amount ? `<span class="pop-amt">${esc(amount)}</span>` : ""}${note ? `<small>${esc(note)}</small>` : ""}</div>`;
+  el.classList.remove("on");
+  void el.offsetWidth;
+  el.classList.add("on");
+  clearTimeout(pop.timer);
+  pop.timer = setTimeout(() => el.classList.remove("on"), 1600);
+}
+
+const SKELETON = {
+  card: `<div class="car sk-car" aria-busy="true"><div class="car-head"><span class="sk sk-label"></span></div><div class="car-stack" data-left="0"><div class="card"><span class="sk sk-title"></span><span class="sk sk-step"></span><span class="sk sk-step"></span><span class="sk sk-step"></span><span class="sk sk-foot"></span></div></div></div>`,
+  rows: `<div class="sk-rows" aria-busy="true">${`<div class="sk-row"><span class="sk sk-line"></span><span class="sk sk-line short"></span></div>`.repeat(3)}</div>`,
+};
+
+const emptyBlock = (text) => `<div class="empty">${esc(text)}</div>`;
+const errorBlock = () => `<div class="empty err-block"><p>체인 연결이 잠시 바빠요. 다시 시도해 주세요</p><button type="button" class="btn sm ghost" onclick="location.reload()">새로고침</button></div>`;
+
+function missionStep(state, n, label, value = "") {
+  const dot = state === "done" ? ICON.check : state === "fail" ? ICON.cross : state === "lock" ? ICON.lock : n;
+  return `<div class="ms ${state}"><span class="ms-dot">${dot}</span><span class="ms-l">${label}</span><span class="ms-r">${value}</span></div>`;
+}
+
+const carousels = new Map();
+
+function carousel(slot, { id, label, slides }) {
+  const keys = slides.map((s) => String(s.key));
+  let car = carousels.get(id);
+  if (car && (car.slot !== slot || !slot.contains(car.root))) car = null;
+  if (car && Date.now() < car.holdUntil) {
+    car.pending = { slot, id, label, slides };
+    clearTimeout(car.timer);
+    car.timer = setTimeout(() => car.pending && carousel(car.pending.slot, car.pending), car.holdUntil - Date.now() + 50);
+    return car;
+  }
+  if (car) car.pending = null;
+  if (!car || car.keys.join() !== keys.join() || car.label !== label) return buildCarousel(slot, id, label, slides, keys, car);
+  slides.forEach((s, i) => paint(car.slides[i], s.html));
+  return car;
+}
+
+function buildCarousel(slot, id, label, slides, keys, previous) {
+  const n = slides.length;
+  const saved = previous?.currentKey ?? session(`trip.car.${id}`);
+  const at = Math.max(0, keys.indexOf(String(saved)));
+  const dots = n >= 2 && n <= 6 ? `<div class="car-dots">${keys.map((_, i) => `<button type="button" aria-label="${i + 1} / ${n}"></button>`).join("")}</div>` : "";
+  const html = `<div class="car" data-n="${Math.min(n, 3)}" role="region" aria-roledescription="carousel" aria-label="${esc(label)}">
+    <div class="car-head"><span class="car-label">${esc(label)}</span>${n >= 2 ? `<span class="car-count" aria-hidden="true"><b>1</b> / ${n}</span>` : ""}</div>
+    <div class="car-stack" data-left="0"><div class="car-track">${slides.map((s, i) => `<div class="car-slide" role="group" aria-roledescription="slide" aria-label="${i + 1} / ${n}" data-key="${esc(s.key)}"></div>`).join("")}</div></div>${dots}</div>`;
+  painted.set(slot, null);
+  slot.innerHTML = html;
+  const root = slot.firstElementChild;
+  const track = root.querySelector(".car-track");
+  const car = { id, slot, root, track, keys, label, n, at: -1, currentKey: null, holdUntil: 0, pending: null, timer: 0 };
+  car.slides = [...root.querySelectorAll(".car-slide")];
+  car.slides.forEach((el, i) => paint(el, slides[i].html));
+  car.stack = root.querySelector(".car-stack");
+  car.count = root.querySelector(".car-count b");
+  car.dots = [...root.querySelectorAll(".car-dots button")];
+  car.mark = (i) => {
+    if (i === car.at) return;
+    car.at = i;
+    car.currentKey = keys[i];
+    session(`trip.car.${id}`, keys[i]);
+    car.stack.dataset.left = String(Math.min(n - 1 - i, 2));
+    if (car.count) car.count.textContent = String(i + 1);
+    car.dots.forEach((d, k) => {
+      d.tabIndex = k === i ? 0 : -1;
+      if (k === i) d.setAttribute("aria-current", "true");
+      else d.removeAttribute("aria-current");
+    });
+    car.slides.forEach((el, k) => (el.inert = k !== i));
+  };
+  car.place = () => {
+    const width = track.clientWidth;
+    if (width) track.scrollLeft = car.at * width;
+  };
+  const hold = (ms) => (car.holdUntil = Math.max(car.holdUntil, Date.now() + ms));
+  track.addEventListener("scroll", () => {
+    const width = track.clientWidth;
+    if (!width) return;
+    hold(400);
+    car.mark(Math.min(n - 1, Math.max(0, Math.round(track.scrollLeft / width))));
+  }, { passive: true });
+  track.addEventListener("pointerdown", () => hold(1500), { passive: true });
+  track.addEventListener("touchstart", () => hold(1500), { passive: true });
+  car.dots.forEach((d, i) => {
+    d.addEventListener("click", () => track.scrollTo({ left: i * track.clientWidth, behavior: "smooth" }));
+    d.addEventListener("keydown", (e) => {
+      const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      const next = Math.min(n - 1, Math.max(0, i + step));
+      if (!step || next === i) return;
+      e.preventDefault();
+      car.mark(next);
+      car.place();
+      car.dots[next].focus();
+    });
+  });
+  new ResizeObserver(() => car.place()).observe(track);
+  car.mark(at);
+  car.place();
+  carousels.set(id, car);
+  return car;
+}
+
+function focusCard(id, key) {
+  const car = carousels.get(id);
+  if (!car) return;
+  const i = car.keys.indexOf(String(key));
+  if (i < 0) return;
+  car.holdUntil = 0;
+  car.mark(i);
+  car.place();
+  const slide = car.slides[i];
+  slide.classList.remove("pulse");
+  void slide.offsetWidth;
+  slide.classList.add("pulse");
+  setTimeout(() => slide.classList.remove("pulse"), 1000);
+}
+
+function dropCarousel(id) {
+  carousels.delete(id);
+}
+
+function stepperHtml(label, unit) {
+  return `<div class="stepper"><button type="button" data-delta="-1" aria-label="${esc(label)} 줄이기">${ICON.minus}</button><input inputmode="numeric" autocomplete="off" aria-label="${esc(label)}"><span class="unit">${esc(unit)}</span><button type="button" data-delta="1" aria-label="${esc(label)} 늘리기">${ICON.plus}</button></div>`;
+}
+
+function bindStepper(root, { value, step, min = 0, max = Infinity, onChange }) {
+  const input = root.querySelector("input");
+  const [down, up] = root.querySelectorAll("button");
+  const limits = { min, max };
+  let current = value;
+  const clamp = (v) => Math.min(limits.max, Math.max(limits.min, v));
+  const show = () => {
+    input.value = won(current);
+    down.disabled = current <= limits.min;
+    up.disabled = current >= limits.max;
+  };
+  const set = (v) => {
+    current = clamp(v);
+    show();
+    onChange(current);
+  };
+  down.onclick = () => set(current - step);
+  up.onclick = () => set(current + step);
+  input.oninput = () => {
+    const typed = Number(input.value.replace(/[^0-9]/g, "")) || 0;
+    if (typed > limits.max) return set(limits.max);
+    current = clamp(typed);
+    down.disabled = current <= limits.min;
+    up.disabled = current >= limits.max;
+    onChange(current);
+  };
+  input.onblur = show;
+  input.onkeydown = (e) => e.key === "Enter" && input.blur();
+  show();
+  return {
+    get value() {
+      return current;
+    },
+    set(v) {
+      current = clamp(v);
+      show();
+    },
+    limit(next) {
+      Object.assign(limits, next);
+      current = clamp(current);
+      show();
+    },
+  };
+}
+
+const WALLET_SHORT = { 4: "구매자 #4", 5: "alice #5", 6: "bob #6", 7: "carol #7", temp: "임시 지갑" };
+
+function walletChip(ctx) {
+  const label = $("walletLabel");
+  if (!label) return;
+  label.textContent = ctx.walletMode === "key" ? short(ctx.address) : WALLET_SHORT[ctx.walletMode] || short(ctx.address);
+  $("walletChip")?.setAttribute("aria-label", `지갑 ${label.textContent}`);
+}
+
+function walletSheet(ctx) {
+  const select = $("walletMode");
+  const known = () => injectedKey("wallet") || roleKeys.get("wallet");
+  const addressOf = (mode) => {
+    try {
+      const key = mode === "temp" ? tempKey() : mode === "key" ? known() : TEST_KEYS[mode];
+      return key ? new ethers.Wallet(key).address : "";
+    } catch {
+      return "";
+    }
+  };
+  const rows = [...select.options]
+    .map((o) => {
+      const on = o.value === ctx.walletMode;
+      const address = addressOf(o.value);
+      return `<button type="button" class="wrow${on ? " on" : ""}" role="radio" aria-checked="${on}" data-wallet="${o.value}"><span class="radio" aria-hidden="true"></span><span class="wrow-l"><b>${esc(o.textContent)}</b>${address ? `<small>${short(address)}</small>` : ""}</span></button>`;
+    })
+    .join("");
+  const body = `<div class="wrows" role="radiogroup" aria-label="지갑">${rows}</div>
+    <div class="key-field" hidden><h4>내 지갑 서명 키</h4><p class="sheet-hint">이 탭에서만 쓰고, 탭을 닫으면 지워져요.</p><div class="field"><input type="password" autocomplete="off" spellcheck="false" placeholder="0x…" aria-label="내 지갑 서명 키" enterkeyhint="done"></div></div>`;
+  return sheet({
+    id: "wallet",
+    title: "지갑",
+    body,
+    focus: "none",
+    actions: [{ id: "cancel", label: "취소", ghost: true }, { id: "ok", label: "확인", hidden: true }],
+    onOpen(ctl, act) {
+      const field = ctl.el.querySelector(".key-field");
+      const input = field.querySelector("input");
+      const ok = ctl.el.querySelector('[data-act="ok"]');
+      ctl.el.querySelectorAll("[data-wallet]").forEach((row) =>
+        row.addEventListener("click", async () => {
+          const mode = row.dataset.wallet;
+          if (mode === "key" && !known()) {
+            ctl.el.querySelectorAll("[data-wallet]").forEach((r) => {
+              r.classList.toggle("on", r === row);
+              r.setAttribute("aria-checked", String(r === row));
+            });
+            field.hidden = false;
+            ok.hidden = false;
+            input.focus();
+            return;
+          }
+          await ctl.close();
+          if (mode !== ctx.walletMode && (await ctx.useWallet(mode))) ctx.refresh?.();
+        })
+      );
+      input.addEventListener("keydown", (e) => e.key === "Enter" && act("ok", ok));
+    },
+    async onAction(name, ctl) {
+      const key = ctl.el.querySelector(".key-field input").value.trim();
+      try {
+        new ethers.Wallet(key);
+      } catch {
+        return ctl.error("내 지갑의 키 형식이 아니에요");
+      }
+      roleKeys.set("wallet", key);
+      await ctl.close();
+      if (await ctx.useWallet("key")) ctx.refresh?.();
+    },
+  });
+}
+
+function mountHome(ctx) {
+  const chip = $("walletChip");
+  if (chip && $("walletMode")) chip.onclick = () => walletSheet(ctx);
+  walletChip(ctx);
+  const swap = $("swap");
+  if (!swap) return;
+  swap.onclick = () => {
+    const params = new URLSearchParams(location.search);
+    params.delete("wallet");
+    const mode = $("walletMode")?.value;
+    if (mode === "temp" || mode === "key") params.set("wallet", mode);
+    const query = params.toString();
+    location.replace(new URL(`${swap.dataset.href}${query ? `?${query}` : ""}`, location.href).href);
+  };
+}
+
+function refresher(run, every = 10000) {
+  let queue = Promise.resolve();
+  let running = 0;
+  const refresh = (options = {}) => {
+    running += 1;
+    queue = queue
+      .then(() => run(options))
+      .catch((e) => console.warn("refresh", e))
+      .finally(() => (running -= 1));
+    return queue;
+  };
+  setInterval(() => !document.hidden && !running && !busy.count && refresh(), every);
+  document.addEventListener("visibilitychange", () => !document.hidden && !running && refresh());
+  return refresh;
 }
 
 function statusChip(status) {
@@ -452,19 +1020,4 @@ function allocation(bids) {
 
 function conditionText(item) {
   return item ? `${item.label} ${item.threshold}${item.unit} 이상이면 지급` : "알 수 없는 조건";
-}
-
-function createViews(titles) {
-  const show = (name, push = true) => {
-    document.querySelectorAll("[data-view]").forEach((el) => (el.hidden = el.dataset.view !== name));
-    $("back").hidden = name === "home";
-    $("heading").textContent = titles[name];
-    if (push) history.pushState({ view: name }, "", `#${name}`);
-    window.scrollTo(0, 0);
-  };
-  $("back").onclick = () => history.back();
-  $("nav").search = location.search;
-  window.onpopstate = (e) => show(e.state?.view || "home", false);
-  history.replaceState({ view: "home" }, "", location.pathname + location.search);
-  return show;
 }
