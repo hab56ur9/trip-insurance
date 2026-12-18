@@ -797,7 +797,7 @@
     ]));
 
   const P = (pair) => who("presenter", pair);
-  const { tests, gas, reads, rehearsal, history, team, repo, commits, release } = FACTS;
+  const { tests, history, team, commits, release } = FACTS;
   const { units, maxBids, feePct } = FACTS.rules;
 
   const architecture = h(Diagram, { id: "tech-architecture", title: "구성", flow: "packets" },
@@ -889,14 +889,6 @@
       takeaway ? h(Takeaway, null, takeaway) : null,
       children);
 
-  const followUpYo = [
-    `화면은 거래 확인을 ${reads.pollSeconds}초가 아니라 ${reads.pollSecondsAfter}초마다 물어요.`,
-    `그래서 거래 확인 대기는 약 ${reads.confirmSeconds}초에서 ${reads.confirmAfter}초로 줄었어요.`,
-    "컨트랙트에 목록을 한 번에 돌려주는 조회 함수를 더했어요.",
-    `지금 보험 목록과 예약 목록은 각각 호출 ${reads.callsAfter}건, ${reads.secondsAfter}초로 읽혀요.`,
-    `${rehearsal.at}에 스크립트로 돌린 리허설에서 보험 두 건이 지급과 만료로 끝났어요.`,
-  ].join(" ");
-
   const slides = [
     h(TitleSlide, {
       tone: "dark",
@@ -976,24 +968,11 @@
       title: "세 사람이 따로 검토한 결과가 최종 컨트랙트와 테스트에 들어갔어요",
       source: `${history.syncDate} 싱크 회의록 · 검토 문서 ${team.reviews}개 · PR #28 · 패치 ${team.patches}개 · 커밋 ${commits.allowlist}`,
       children: h(Star, { rows: [
-        ["상황", `${history.syncDate} 싱크에서 ${P("은/는")} 팀에 덱과 시연을 보였어요.`],
+        ["상황", `${history.syncDate} 싱크에서 팀은 덱과 컨트랙트를 함께 봤어요.`],
         ["과제", "팀원 세 명은 각자 따로 검토하고, 의견과 예상 질문을 보내기로 했어요."],
         ["행동", `세 사람은 검토 문서 ${team.reviews}개, 예상 질문 ${team.questions}개, PR 1개, 패치 ${team.patches}개를 보냈어요. ${P("은/는")} 검토를 하나로 합치고, 넣을 것을 골랐어요.`],
         ["결과", `오라클 허용 목록은 ${release.version} 컨트랙트에 들어갔어요. fuzz 테스트, PR 테스트 CI, README 패치 ${team.patchesMerged}개가 병합됐어요. 세 검토 모두 한계를 짚었고, 한계 ${team.limits}가지는 재현 테스트로 저장소에 남았어요.`],
         ["교훈", "따로 검토하면, 겹치는 지적이 우선순위가 돼요."],
-      ] }),
-    }),
-    lesson({
-      notes: "12월 12일 시연은 지급과 만료를 끝까지 보여주지 못했어요. 후속 줄을 읽어요.",
-      title: "12월 12일 시연은 지급과 만료를 끝까지 보여주지 못했어요",
-      source: `${history.syncDate} 싱크 회의록 · 후속 측정 ${FACTS.asOf}`,
-      children: h(Star, { rows: [
-        ["상황", `${history.syncDate} 싱크에서 ${P("은/는")} 팀에 시연을 보였어요.`],
-        ["과제", "시연은 보험 두 건으로 지급과 만료를 끝까지 보여야 했어요."],
-        ["행동", `${P("은/는")} 덱 안에서 시연을 돌렸고, AI 도우미가 화면 조작을 도왔어요.`],
-        ["결과", "화면이 체인 데이터를 늦게 보여 줬어요. AI 도우미가 체결 버튼을 일찍 눌렀어요. 그래서 두 결과를 끝까지 보여주지 못했어요."],
-        ["후속", followUpYo],
-        ["교훈", "공개망 시연의 속도는 가스가 아니라 화면이 체인을 읽고 기다리는 방식이 정해요."],
       ] }),
     }),
     lesson({
