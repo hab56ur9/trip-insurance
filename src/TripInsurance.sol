@@ -59,6 +59,7 @@ contract TripInsurance {
 
     BookingNFT public immutable nft;
     address public immutable treasury;
+    address public immutable owner;
     uint64 public immutable minGap;
     uint64 public immutable judgePeriod;
 
@@ -66,6 +67,7 @@ contract TripInsurance {
     mapping(uint256 => Policy) internal policies;
     mapping(uint256 => Bid[]) internal bids;
     mapping(address => uint256) public credits;
+    mapping(address => bool) public approvedOracle;
     bool private locked;
 
     event PolicyRequested(uint256 indexed policyId, address indexed insured, uint256 tokenId, uint256 premium, uint256 minCoverage);
@@ -75,6 +77,7 @@ contract TripInsurance {
     event Settled(uint256 indexed policyId, Status status, int256 value, uint256 fee);
     event Claimed(uint256 indexed policyId, address indexed holder, uint256 amount);
     event Withdrawn(address indexed account, uint256 amount);
+    event OracleSet(address indexed oracle, bool approved);
 
     error NotBookingOwner();
     error InvalidRequest();
@@ -91,6 +94,8 @@ contract TripInsurance {
     error NothingToClaim();
     error TransferFailed();
     error Reentrancy();
+    error NotOwner();
+    error OracleNotApproved();
 
     modifier nonReentrant() {
         if (locked) revert Reentrancy();
@@ -103,8 +108,15 @@ contract TripInsurance {
         if (address(nft_) == address(0) || treasury_ == address(0) || judgePeriod_ == 0) revert InvalidRequest();
         nft = nft_;
         treasury = treasury_;
+        owner = msg.sender;
         minGap = minGap_;
         judgePeriod = judgePeriod_;
+    }
+
+    function setOracle(address oracle, bool approved) external {
+        if (msg.sender != owner) revert NotOwner();
+        approvedOracle[oracle] = approved;
+        emit OracleSet(oracle, approved);
     }
 
     function requestPolicy(uint256 tokenId, Condition calldata condition, uint256 minCoverage, uint64 biddingEnd)
@@ -115,6 +127,7 @@ contract TripInsurance {
         if (nft.ownerOf(tokenId) != msg.sender) revert NotBookingOwner();
         if (msg.value == 0 || minCoverage == 0) revert InvalidRequest();
         if (condition.oracle == address(0) || condition.kind == bytes32(0)) revert InvalidRequest();
+        if (!approvedOracle[condition.oracle]) revert OracleNotApproved();
         Booking memory booking = nft.bookingOf(tokenId);
         if (biddingEnd <= block.timestamp || biddingEnd + minGap > booking.start) revert InvalidRequest();
 

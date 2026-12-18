@@ -30,11 +30,14 @@ contract TripInsuranceTest is Test {
     uint64 biddingEnd;
     uint256 tokenId;
 
+    event OracleSet(address indexed oracle, bool approved);
+
     function setUp() public {
         vm.warp(1_800_000_000);
         oracle = vm.addr(oracleKey);
         nft = new BookingNFT(issuer);
         insurance = new TripInsurance(nft, treasury, MIN_GAP, JUDGE_PERIOD);
+        insurance.setOracle(oracle, true);
         start = uint64(block.timestamp + 2 days);
         end = start + 3 hours;
         biddingEnd = uint64(block.timestamp + 1 days);
@@ -77,9 +80,13 @@ contract TripInsuranceTest is Test {
     }
 
     function signed(uint256 policyId, int256 value) internal view returns (bytes memory) {
+        return signedBy(oracleKey, policyId, value);
+    }
+
+    function signedBy(uint256 key, uint256 policyId, int256 value) internal view returns (bytes memory) {
         bytes32 digest = insurance.observationHash(policyId, value);
         bytes32 message = keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", digest));
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(oracleKey, message);
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(key, message);
         return abi.encodePacked(r, s, v);
     }
 
@@ -111,6 +118,56 @@ contract TripInsuranceTest is Test {
         vm.expectRevert(TripInsurance.InvalidRequest.selector);
         insurance.requestPolicy{value: PREMIUM}(tokenId, condition(), MIN_COVERAGE, start);
         vm.stopPrank();
+    }
+
+    function test_G2_RejectsUnapprovedOracle() public {
+        Condition memory unapproved = condition();
+        unapproved.oracle = makeAddr("unapproved");
+        vm.prank(buyer);
+        vm.expectRevert(TripInsurance.OracleNotApproved.selector);
+        insurance.requestPolicy{value: PREMIUM}(tokenId, unapproved, MIN_COVERAGE, biddingEnd);
+    }
+
+    function test_G2_OnlyOwnerApprovesOracles() public {
+        address next = makeAddr("next");
+        assertEq(insurance.owner(), address(this));
+        vm.prank(buyer);
+        vm.expectRevert(TripInsurance.NotOwner.selector);
+        insurance.setOracle(next, true);
+        assertFalse(insurance.approvedOracle(next));
+        vm.expectEmit(address(insurance));
+        emit OracleSet(next, true);
+        insurance.setOracle(next, true);
+        assertTrue(insurance.approvedOracle(next));
+    }
+
+    function test_G2_ApprovedOracleJudges() public {
+        uint256 nextKey = 0xD00D;
+        insurance.setOracle(vm.addr(nextKey), true);
+        Condition memory judged = condition();
+        judged.oracle = vm.addr(nextKey);
+        vm.prank(buyer);
+        uint256 policyId = insurance.requestPolicy{value: PREMIUM}(tokenId, judged, MIN_COVERAGE, biddingEnd);
+        bid(alice, policyId, 100, 0.2 ether);
+        vm.warp(biddingEnd);
+        insurance.settle(policyId, 1, signedBy(nextKey, policyId, 1));
+        assertEq(uint8(insurance.policyOf(policyId).status), uint8(Status.Paid));
+        assertEq(insurance.credits(buyer), 100 * 0.2 ether);
+    }
+
+    function test_G2_RevokedOracleTakesNoNewPolicies() public {
+        uint256 policyId = request();
+        bid(alice, policyId, 100, 0.2 ether);
+        vm.expectEmit(address(insurance));
+        emit OracleSet(oracle, false);
+        insurance.setOracle(oracle, false);
+        assertFalse(insurance.approvedOracle(oracle));
+        vm.prank(buyer);
+        vm.expectRevert(TripInsurance.OracleNotApproved.selector);
+        insurance.requestPolicy{value: PREMIUM}(tokenId, condition(), MIN_COVERAGE, biddingEnd);
+        vm.warp(biddingEnd);
+        insurance.settle(policyId, 1, signed(policyId, 1));
+        assertEq(uint8(insurance.policyOf(policyId).status), uint8(Status.Paid));
     }
 
     function test_G2_RecordsThePolicy() public {

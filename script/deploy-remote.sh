@@ -10,7 +10,9 @@ DEMO="$(cast wallet address --private-key "$DEPLOYER_KEY")"
 ISSUER="${ISSUER:-${ISSUER_KEY:+$(cast wallet address --private-key "$ISSUER_KEY")}}"
 ISSUER="${ISSUER:-$DEMO}"
 TREASURY="${TREASURY:-$DEMO}"
-PROFILE="${PROFILE:-demo}" ISSUER="$ISSUER" TREASURY="$TREASURY" forge script script/Deploy.s.sol \
+ORACLE="${ORACLE:-${ORACLE_KEY:+$(cast wallet address --private-key "$ORACLE_KEY")}}"
+ORACLE="${ORACLE:-$DEMO}"
+PROFILE="${PROFILE:-demo}" ISSUER="$ISSUER" TREASURY="$TREASURY" ORACLE="$ORACLE" forge script script/Deploy.s.sol \
   --rpc-url "$RPC" --private-key "$DEPLOYER_KEY" --broadcast
 echo "deployed: $(cat "deployments/$(cast chain-id --rpc-url "$RPC").json")"
 echo "services: RPC=\$RPC UNSAFE_DEMO_KEY=… npm run services"
