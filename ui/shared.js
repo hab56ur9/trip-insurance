@@ -1,23 +1,52 @@
+const POLICY_TUPLE = "tuple(address insured,uint256 tokenId,bytes32 subject,tuple(address oracle,bytes32 kind,uint8 comparison,int256 threshold) condition,uint64 biddingEnd,uint64 windowStart,uint64 windowEnd,uint64 judgingEnd,uint256 premium,uint256 minCoverage,uint256 coverage,uint256 usedPremium,uint256 unitShare,uint16 soldUnits,uint8 status)";
+const BID_TUPLE = "tuple(address bidder,uint16 units,uint16 filled,bool refunded,bool claimed,uint256 unitCoverage)";
+const BOOKING_TUPLE = "tuple(bytes32 subject,uint64 start,uint64 end,uint256 amount)";
 const INSURANCE_ABI = [
   "function policyCount() view returns (uint256)",
-  "function policyOf(uint256) view returns (tuple(address insured,uint256 tokenId,bytes32 subject,tuple(address oracle,bytes32 kind,uint8 comparison,int256 threshold) condition,uint64 biddingEnd,uint64 windowStart,uint64 windowEnd,uint64 judgingEnd,uint256 premium,uint256 minCoverage,uint256 coverage,uint256 usedPremium,uint256 unitShare,uint16 soldUnits,uint8 status))",
+  `function policyOf(uint256) view returns (${POLICY_TUPLE})`,
   "function statusOf(uint256) view returns (uint8)",
-  "function bidsOf(uint256) view returns (tuple(address bidder,uint16 units,uint16 filled,bool refunded,bool claimed,uint256 unitCoverage)[])",
+  `function bidsOf(uint256) view returns (${BID_TUPLE}[])`,
+  `function snapshot(address account, uint256 fromId, uint256 limit) view returns (uint256 time, uint256 credit, uint256 count, tuple(uint256 id, uint8 status, ${POLICY_TUPLE} policy, ${BID_TUPLE}[] bids)[] views)`,
   "function holdingOf(uint256,address) view returns (uint256 units,uint256 deposit)",
   "function credits(address) view returns (uint256)",
+  "function owner() view returns (address)",
+  "function approvedOracle(address) view returns (bool)",
+  "function setOracle(address oracle, bool approved)",
   "function requestPolicy(uint256 tokenId, tuple(address oracle,bytes32 kind,uint8 comparison,int256 threshold) condition, uint256 minCoverage, uint64 biddingEnd) payable returns (uint256)",
   "function placeBid(uint256 policyId, uint16 units, uint256 unitCoverage) payable",
   "function bind(uint256 policyId)",
   "function voidPolicy(uint256 policyId)",
   "function claim(uint256 policyId)",
   "function withdraw()",
+  "error NotBookingOwner()",
+  "error InvalidRequest()",
+  "error WrongStatus()",
+  "error BiddingClosed()",
+  "error BiddingOpen()",
+  "error NotAllowed()",
+  "error BelowMinimum()",
+  "error WrongPayment()",
+  "error TooManyBids()",
+  "error JudgingClosed()",
+  "error JudgingOpen()",
+  "error WrongOracle()",
+  "error NothingToClaim()",
+  "error TransferFailed()",
+  "error Reentrancy()",
+  "error NotOwner()",
+  "error OracleNotApproved()",
 ];
 const NFT_ABI = [
   "function issuer() view returns (address)",
   "function mint(address to, bytes32 subject, uint64 start, uint64 end, uint256 amount) returns (uint256)",
   "function totalMinted() view returns (uint256)",
   "function ownerOf(uint256) view returns (address)",
-  "function bookingOf(uint256) view returns (tuple(bytes32 subject,uint64 start,uint64 end,uint256 amount))",
+  `function bookingOf(uint256) view returns (${BOOKING_TUPLE})`,
+  `function bookingsOf(address owner) view returns (uint256[] tokenIds, ${BOOKING_TUPLE}[] list)`,
+  "error NotIssuer()",
+  "error NotOwner()",
+  "error UnknownToken()",
+  "error InvalidBooking()",
 ];
 const ERRORS = {
   NotBookingOwner: "이 예약 NFT의 소유자가 아니에요",
@@ -33,6 +62,8 @@ const ERRORS = {
   JudgingOpen: "아직 판정 기간이에요",
   WrongOracle: "조건에 지정된 오라클의 서명이 아니에요",
   NothingToClaim: "청구할 금액이 없어요",
+  OracleNotApproved: "승인된 오라클이 아니에요",
+  NotOwner: "권한이 없어요",
 };
 const STATUS = ["없음", "모집 중", "보장 중", "유찰", "지급", "만료", "무효"];
 const STATUS_CHIP = ["gray", "info", "info", "gray", "bad", "good", "warn"];
@@ -45,6 +76,7 @@ const TEST_KEYS = {
 
 const BOOKING_START_AFTER = 1800;
 const BOOKING_DURATION = 60;
+const SNAPSHOT_PAGE = 50;
 
 const QUERY = new URLSearchParams(location.search);
 const HOST = location.hostname || "127.0.0.1";
@@ -96,9 +128,10 @@ function toast(message, error = false) {
 
 function reason(e, iface) {
   const data = e?.data || e?.info?.error?.data || e?.error?.data;
-  if (data && iface) {
+  reason.errors ||= new ethers.Interface([...new Set([...INSURANCE_ABI, ...NFT_ABI].filter((f) => f.startsWith("error ")))]);
+  for (const known of data ? [iface, reason.errors] : []) {
     try {
-      const parsed = iface.parseError(data);
+      const parsed = known?.parseError(data);
       if (parsed) return ERRORS[parsed.name] || parsed.name;
     } catch {}
   }
@@ -207,22 +240,23 @@ function serverIssuer() {
 function pageIssuer(ctx) {
   return {
     issue: async (to, onProgress) => {
-      const signer = new ethers.Wallet(await roleKey("issuer", "발급사"), ctx.provider);
-      if (signer.address !== (await ctx.nft.issuer())) {
+      const wallet = new ethers.Wallet(await roleKey("issuer", "발급사"), ctx.provider);
+      const [issuer, { time: now, views }, owned] = await Promise.all([ctx.nft.issuer(), ctx.snapshot(to), ctx.bookingsOf(to)]);
+      if (wallet.address !== issuer) {
         roleKeys.clear("issuer");
         throw new Error("예약 NFT의 발급사 키가 아니에요");
       }
-      const now = await ctx.now();
-      const [owned, policies] = await Promise.all([ctx.bookingsOf(to), ctx.policies()]);
-      const insured = new Set(policies.filter((p) => p.policy.insured === to).map((p) => Number(p.policy.tokenId)));
+      const insured = new Set(views.filter((p) => p.policy.insured === to).map((p) => Number(p.policy.tokenId)));
       const open = new Set(owned.filter((b) => !insured.has(b.tokenId) && Number(b.booking.start) - now > BOOKING_START_AFTER / 2).map((b) => b.booking.subject));
-      const nft = new ethers.Contract(ctx.config.nft, NFT_ABI, signer);
+      const nft = new ethers.Contract(ctx.config.nft, NFT_ABI, new ethers.NonceManager(wallet));
       const missing = ctx.cases.filter((item) => !open.has(item.subjectId));
+      const start = now + BOOKING_START_AFTER;
+      const sent = [];
       for (const [i, item] of missing.entries()) {
         onProgress(i + 1, missing.length);
-        const start = now + BOOKING_START_AFTER;
-        await (await nft.mint(to, item.subjectId, start, start + BOOKING_DURATION, ethers.parseEther(item.amountEth))).wait();
+        sent.push(await nft.mint(to, item.subjectId, start, start + BOOKING_DURATION, ethers.parseEther(item.amountEth)));
       }
+      await Promise.all(sent.map((tx) => tx.wait()));
       return { added: missing.length };
     },
   };
@@ -244,16 +278,30 @@ class PatientProvider extends ethers.JsonRpcProvider {
 const LIMITED = /limit|rate|429|too many/i;
 
 async function loadNetwork() {
-  if (NETWORK === "local") return { config: await api(PLATFORM, "/config"), cases: await api(PLATFORM, "/cases") };
-  const network = await api(new URL(`networks/${NETWORK}.json`, SITE).href, "");
-  if (!network.config.insurance) throw new Error("아직 공개 체인에 배포되지 않았어요");
+  if (NETWORK === "local") {
+    const [config, cases] = await Promise.all([api(PLATFORM, "/config"), api(PLATFORM, "/cases")]);
+    return { config, cases };
+  }
+  const res = await fetch(new URL(`networks/${NETWORK}.json`, SITE), { cache: "no-store" });
+  const network = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(network.error || `${res.status}`);
+  if (!network.config?.insurance) throw new Error("아직 공개 체인에 배포되지 않았어요");
   return network;
+}
+
+function networkProvider(config) {
+  const network = ethers.Network.from(Number(config.chainId));
+  return new PatientProvider(QUERY.get("rpc") || config.rpc || `http://${HOST}:8545`, network, {
+    staticNetwork: network,
+    batchMaxCount: 5,
+    pollingInterval: config.local ? 250 : 1000,
+  });
 }
 
 async function setup() {
   const select = $("walletMode");
   const { config, cases } = await loadNetwork();
-  provider = new PatientProvider(QUERY.get("rpc") || config.rpc || `http://${HOST}:8545`, undefined, { batchMaxCount: 5 });
+  provider = networkProvider(config);
   const ctx = { config, cases, provider };
   ctx.read = new ethers.Contract(config.insurance, INSURANCE_ABI, provider);
   ctx.nft = new ethers.Contract(config.nft, NFT_ABI, provider);
@@ -303,29 +351,29 @@ async function setup() {
     }
   };
 
-  const settled = new Map();
-  ctx.policies = async () => {
-    const count = Number(await ctx.read.policyCount());
-    const ids = Array.from({ length: count }, (_, i) => i + 1);
-    return Promise.all(
-      ids.map(async (id) => {
-        const known = settled.get(id);
-        const [policy, status, bids] = known
-          ? [known.policy, known.status, await ctx.read.bidsOf(id)]
-          : await Promise.all([ctx.read.policyOf(id), ctx.read.statusOf(id), ctx.read.bidsOf(id)]);
-        if (Number(policy.status) >= 3) settled.set(id, { policy, status });
-        return { id, policy, status: Number(status), stored: Number(policy.status), bids, item: ctx.caseOf(policy.subject) };
-      })
-    );
+  const policyView = (view) => ({
+    id: Number(view.id),
+    policy: view.policy,
+    status: Number(view.status),
+    stored: Number(view.policy.status),
+    bids: view.bids,
+    item: ctx.caseOf(view.policy.subject),
+  });
+  ctx.snapshot = async (account = ctx.address) => {
+    const who = account || ethers.ZeroAddress;
+    const first = await ctx.read.snapshot(who, 1, SNAPSHOT_PAGE);
+    const count = Number(first.count);
+    const starts = [];
+    for (let from = 1 + SNAPSHOT_PAGE; from <= count; from += SNAPSHOT_PAGE) starts.push(from);
+    const rest = await Promise.all(starts.map((from) => ctx.read.snapshot(who, from, SNAPSHOT_PAGE)));
+    return { time: Number(first.time), credit: first.credit, count, views: [first, ...rest].flatMap((page) => page.views.map(policyView)) };
   };
+  ctx.policies = async () => (await ctx.snapshot()).views;
 
-  const tokens = new Map();
   ctx.bookingsOf = async (address) => {
-    const total = Number(await ctx.nft.totalMinted());
-    const fresh = Array.from({ length: total }, (_, i) => i + 1).filter((id) => !tokens.has(id));
-    const read = await Promise.all(fresh.map(async (id) => [id, { owner: await ctx.nft.ownerOf(id), booking: await ctx.nft.bookingOf(id) }]));
-    read.forEach(([id, token]) => tokens.set(id, token));
-    return [...tokens].filter(([, token]) => token.owner === address).map(([tokenId, token]) => ({ tokenId, booking: token.booking }));
+    if (!address) return [];
+    const [tokenIds, list] = await ctx.nft.bookingsOf(address);
+    return tokenIds.map((tokenId, i) => ({ tokenId: Number(tokenId), booking: list[i] }));
   };
 
   ctx.issuer = NETWORK === "local" ? serverIssuer() : pageIssuer(ctx);
