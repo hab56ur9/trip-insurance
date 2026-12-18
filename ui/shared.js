@@ -66,7 +66,7 @@ const ERRORS = {
   NotOwner: "권한이 없어요",
 };
 const STATUS = ["없음", "모집 중", "보장 중", "유찰", "지급", "만료", "무효"];
-const STATUS_CHIP = ["gray", "info", "info", "gray", "bad", "good", "warn"];
+const STATUS_CHIP = ["gray", "info", "info", "gray", "good", "gray", "warn"];
 const TEST_KEYS = {
   4: "0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a",
   5: "0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba",

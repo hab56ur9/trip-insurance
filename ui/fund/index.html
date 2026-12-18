@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>테스트 ETH 분배</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
-<link rel="stylesheet" href="../app.css?v=20261219a">
+<link rel="stylesheet" href="../app.css?v=20261219b">
 <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
-<script src="../shared.js?v=20261219a"></script>
+<script src="../shared.js?v=20261219b"></script>
 </head>
 <body>
 <main class="desk">
@@ -20,7 +20,7 @@
         <div class="sub" id="need"></div>
       </div>
       <div class="card" style="background: var(--amber-soft); border-color: transparent;">
-        <div class="title" style="color: var(--amber);">시연 전용 지갑만 쓰세요</div>
+        <div class="title" style="color: var(--amber-ink);">시연 전용 지갑만 쓰세요</div>
         <div class="meta" style="color: var(--text-2); margin-top: 4px;">이 화면은 키를 저장하지 않고, 닫으면 잊어요. 그래도 키는 브라우저 안의 코드가 다루므로, 분배할 만큼만 넣어 둔 새 지갑의 키를 넣으세요.</div>
       </div>
       <div class="field">
@@ -72,10 +72,10 @@
       ? `<table class="table"><thead><tr><th>이름</th><th>지갑 주소</th><th class="num">잔액</th><th class="num">상태</th></tr></thead><tbody>${rows
           .map((r) => `<tr><td><b>${esc(r.name)}</b></td><td class="mono">${r.address}</td><td class="num">${krw(r.balance)}<small>${eth(r.balance)}</small></td><td class="num">${state(r)}</td></tr>`)
           .join("")}</tbody></table>`
-      : `<div class="empty">아직 참여자가 없어요.</div>`;
+      : `<div class="empty">아직 참여자가 없어요</div>`;
     if (sending) return;
     $("send").disabled = !wallet || waiting.length === 0 || amount === 0n;
-    $("send").textContent = `${waiting.length}명에게 보내기`;
+    $("send").textContent = waiting.length ? `${waiting.length}명에게 보내기` : "보내기";
   }
 
   async function refresh() {
