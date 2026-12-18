@@ -9,7 +9,7 @@
 <body>
 <div id="app"></div>
 <script type="module">
-  import { render, h, themes, Deck, Slide, SlideHeader, Takeaway, TitleSlide, StatementSlide, ClosingSlide, Diagram, CodeBlock, DataTable, Stat, Button, TextField, Badge, Callout, useState, useEffect, useRef, useMemo } from "https://hab56ur9.github.io/ui/dist/ui.js";
+  import { render, h, themes, Deck, Slide, SlideHeader, Takeaway, TitleSlide, StatementSlide, ClosingSlide, SplitSlide, Bullets, Diagram, CodeBlock, DataTable, Stat, Button, TextField, Badge, Callout, useState, useEffect, useRef, useMemo } from "https://hab56ur9.github.io/ui/dist/ui.js";
 
   const FACTS = {
     asOf: "2026-12-19",
@@ -36,66 +36,6 @@
     release: { version: "v0.9.0", date: "2026-12-19" },
   };
 
-  const CODE = {
-    file: "src/TripInsurance.sol",
-    bind: {
-      lines: "185~198",
-      name: "bind()",
-      code: `uint256[] memory heap = ranked(list);
-uint256 size = heap.length;
-uint16 remaining = UNITS;
-uint256 coverage;
-while (size > 0 && remaining > 0) {
-    uint256 top = heap[0];
-    heap[0] = heap[--size];
-    siftDown(heap, 0, size);
-    Bid storage bid = list[INDEX_MASK - (top & INDEX_MASK)];
-    uint16 taken = bid.units < remaining ? bid.units : remaining;
-    remaining -= taken;
-    bid.filled = taken;
-    coverage += uint256(taken) * (top >> INDEX_BITS);
-}`,
-    },
-    settle: {
-      lines: "216~234",
-      name: "settle()",
-      code: `function settle(uint256 policyId, int256 value, bytes calldata signature) external {
-    Policy storage policy = policies[policyId];
-    advance(policyId, policy);
-    …
-    if (recover(observationHash(policyId, value), signature) != policy.condition.oracle) revert WrongOracle();
-
-    uint256 fee = policy.usedPremium * FEE_BPS / 10_000;
-    uint256 shared = policy.usedPremium - fee;
-    policy.unitShare = shared / policy.soldUnits;
-    credits[treasury] += fee + shared - policy.unitShare * policy.soldUnits;
-
-    bool met = policy.condition.comparison == Comparison.AtLeast
-        ? value >= policy.condition.threshold
-        : value <= policy.condition.threshold;
-    policy.status = met ? Status.Paid : Status.Expired;
-    if (met) credits[policy.insured] += policy.coverage;
-    …
-}`,
-    },
-    lazy: {
-      lines: "346~349 · 338~344",
-      name: "advance() · currentStatus()",
-      code: `function advance(uint256 policyId, Policy storage policy) internal {
-    if (policy.status == Status.Auction && block.timestamp >= policy.biddingEnd) bind(policyId);
-    if (policy.status == Status.Bound && block.timestamp >= policy.judgingEnd) voidPolicy(policyId);
-}
-
-function currentStatus(uint256 policyId, Policy storage policy) internal view returns (Status status) {
-    status = policy.status;
-    if (status == Status.Auction && block.timestamp >= policy.biddingEnd) {
-        status = bids[policyId].length == 0 ? Status.Cancelled : Status.Bound;
-    }
-    if (status == Status.Bound && block.timestamp >= policy.judgingEnd) status = Status.Voided;
-}`,
-    },
-  };
-
   const ROLES = { presenter: "구현·발표", lead: "조장", security: "보안 검토", test: "테스트·CI" };
   const TEAM = readTeam();
   function readTeam() {
@@ -113,12 +53,6 @@ function currentStatus(uint256 policyId, Policy storage policy) internal view re
     return code >= 0 && code < 11172 && code % 28 !== 0;
   };
   const who = (role, pair) => TEAM[role] + pair.split("/")[hasFinal(TEAM[role]) ? 0 : 1];
-  const teamLine = [TEAM.presenter, TEAM.lead === ROLES.lead ? ROLES.lead : `${TEAM.lead}(조장)`, TEAM.security, TEAM.test].join(" · ");
-  const securityReview = TEAM.security === ROLES.security ? ROLES.security : `${TEAM.security} 검토`;
-
-  const num = (n) => Number(n).toLocaleString("ko-KR");
-  const tenThousand = (n) => num(Math.round(n / 10000));
-  const codeSource = (entry, tests) => `${CODE.file} · ${entry.name} ${entry.lines}행 · ${tests}`;
 
   const SECTIONS = [
     { kicker: "목표 시스템 개요", item: "목표 시스템 개요", points: "발표자료 5점" },
@@ -131,13 +65,6 @@ function currentStatus(uint256 policyId, Policy storage policy) internal view re
     { kicker: "역할과 팀워크", item: "역할 정의 · 팀워크", points: "팀워크 20점" },
   ];
   const kicker = (n) => `${n} · ${SECTIONS[n - 1].kicker}`;
-
-  const PLANNED = [];
-  const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-  const cue = (sec, text, asked) => {
-    PLANNED.push(sec);
-    return `${sec}초 · 누적 ${mmss(PLANNED.reduce((sum, s) => sum + s, 0))} · ${text}${asked ? ` · 질문이 오면: ${asked}` : ""}`;
-  };
 
   const query = new URLSearchParams(location.search);
   const SCREENS = location.pathname.endsWith("/deck.html") ? "./" : "./demo/";
@@ -315,20 +242,7 @@ function currentStatus(uint256 policyId, Policy storage policy) internal view re
     return "";
   }
 
-  async function participantsOf(ctx) {
-    const url = ctx.config.participants || (await api(`${SCREENS}networks/base-sepolia.json`, "")).config.participants;
-    return url ? api(url, "") : [];
-  }
-
-  async function namer(ctx, me) {
-    const list = await participantsOf(ctx).catch(() => []);
-    const names = new Map(list.map((p) => [p.address.toLowerCase(), p.name]));
-    return (address) => {
-      if (address.toLowerCase() === me) return "구매자";
-      const name = names.get(address.toLowerCase());
-      return name ? `${name} (${short(address)})` : short(address);
-    };
-  }
+  const namer = (me) => (address) => address.toLowerCase() === me ? "구매자" : short(address);
 
   function received(logs, holder) {
     return logs.filter(({ event }) => event.name === "Claimed" && event.args.holder === holder).reduce((sum, { event }) => sum + event.args.amount, 0n);
@@ -429,7 +343,8 @@ function currentStatus(uint256 policyId, Policy storage policy) internal view re
         const ctx = await connect();
         const found = await latestPolicy(ctx, address.trim());
         if (!found) return setState({ phase: "error", message: "이 주소로 가입한 보험이 없어요" });
-        const [logs, nameOf] = await Promise.all([policyLogs(ctx, found), namer(ctx, address.trim().toLowerCase())]);
+        const logs = await policyLogs(ctx, found);
+        const nameOf = namer(address.trim().toLowerCase());
         const blocks = await blocksOf(ctx, logs);
         const explorer = ctx.config.local ? "" : "https://sepolia.basescan.org";
         setState({ phase: "done", found, logs, blocks, explorer, nameOf, item: ctx.caseOf(found.policy.subject) });
@@ -556,22 +471,6 @@ function currentStatus(uint256 policyId, Policy storage policy) internal view re
       h(Button, { variant: "secondary", onClick: () => setVersion((v) => v + 1) }, "새로고침"));
   }
 
-  const FUNCTIONS = [["가입", "requestPolicy"], ["입찰", "placeBid"], ["체결", "bind"], ["판정", "settle"], ["청구", "claim"], ["출금", "withdraw"]];
-  const stripCss = {
-    row: { display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: "var(--space-2)", margin: 0, padding: 0, listStyle: "none" },
-    column: { display: "flex", flexDirection: "column", gap: "var(--space-2)", margin: 0, padding: 0, listStyle: "none" },
-    item: (on) => ({ display: "flex", flexDirection: "column", gap: "var(--space-1)", padding: "var(--space-2) var(--space-3)", borderRadius: "var(--radius-card)", border: `var(--border-width-default) solid ${on ? "var(--color-main-default)" : "var(--color-border-default)"}`, background: on ? "var(--color-main-subtle)" : "var(--color-bg-surface)", color: on ? "var(--color-fg-default)" : "var(--color-fg-muted)" }),
-    name: { fontSize: "var(--font-size-title)", fontWeight: 700, lineHeight: 1.2, whiteSpace: "nowrap" },
-    code: { fontFamily: "var(--font-family-mono)", fontSize: "var(--font-size-caption)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
-  };
-
-  function FunctionStrip({ on, vertical = false }) {
-    return h("ol", { style: vertical ? stripCss.column : stripCss.row, "aria-label": "컨트랙트 함수" },
-      FUNCTIONS.map(([name, fn], i) => h("li", { key: fn, style: stripCss.item(on.includes(i)) },
-        h("span", { style: stripCss.name }, `${i + 1}. ${name}`),
-        h("span", { style: stripCss.code }, `${fn}()`))));
-  }
-
   const boardCss = {
     root: { display: "flex", flexDirection: "column", gap: "var(--space-3)", minHeight: 0 },
     bar: { display: "flex", alignItems: "center", gap: "var(--space-3)", color: "var(--color-fg-muted)" },
@@ -622,9 +521,8 @@ function currentStatus(uint256 policyId, Policy storage policy) internal view re
   }
 
   async function bidders(ctx) {
-    const list = await participantsOf(ctx).catch(() => []);
     const own = typeof tempKey === "function" ? new ethers.Wallet(tempKey()).address : "";
-    const rows = own && !list.some((p) => p.address.toLowerCase() === own.toLowerCase()) ? [{ name: "투자자 화면", address: own }, ...list] : list;
+    const rows = own ? [{ name: "투자자 화면", address: own }] : [];
     const balances = await Promise.all(rows.map((p) => ctx.provider.getBalance(p.address)));
     return rows.map((p, i) => ({ ...p, balance: balances[i] }));
   }
@@ -793,23 +691,6 @@ function currentStatus(uint256 policyId, Policy storage policy) internal view re
       ctx && h("div", { style: boardCss.cards }, ORACLE_EVENTS.map(card)));
   }
 
-  const qrMask = "url(demo-qr.svg) center / contain no-repeat";
-  const qrCss = { width: "100%", aspectRatio: "1 / 1", background: "var(--color-fg-default)", mask: qrMask, WebkitMask: qrMask };
-  const pinnedQrCss = { position: "absolute", top: "16px", right: "16px", zIndex: "20", width: "112px", padding: "8px", borderRadius: "12px", background: "#fff", boxShadow: "0 2px 12px rgba(0, 0, 0, 0.15)", display: "flex", flexDirection: "column", alignItems: "center", gap: "4px", color: "#444", fontSize: "13px", fontWeight: "600", pointerEvents: "none" };
-  const pinnedQrImageCss = { ...qrCss, background: "#111" };
-
-  function pinQr() {
-    const deck = document.querySelector("#app .deck-viewport");
-    if (!deck) return requestAnimationFrame(pinQr);
-    const box = Object.assign(document.createElement("div"), { className: "pinned-qr" });
-    const image = Object.assign(document.createElement("div"), { role: "img" });
-    image.setAttribute("aria-label", "시연 참여 QR");
-    Object.assign(box.style, pinnedQrCss);
-    Object.assign(image.style, pinnedQrImageCss);
-    box.append(image, "참여해 보기");
-    deck.append(box);
-  }
-
   const layoutCss = {
     split: (left, right) => ({ display: "grid", gridTemplateColumns: `minmax(0, ${left}fr) minmax(0, ${right}fr)`, gap: "var(--space-12)", alignItems: "start", minHeight: 0 }),
     stack: { display: "flex", flexDirection: "column", gap: "var(--space-5)", minWidth: 0 },
@@ -817,35 +698,6 @@ function currentStatus(uint256 policyId, Policy storage policy) internal view re
     lead: { margin: 0, fontSize: "var(--font-size-title)", lineHeight: 1.45 },
     table: { flex: "none" },
   };
-
-  const cardCss = {
-    grid: (n) => ({ display: "grid", gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))`, gap: "var(--space-6)" }),
-    card: { display: "flex", flexDirection: "column", gap: "var(--space-4)", padding: "var(--space-8)", borderRadius: "var(--radius-card)", border: "var(--border-width-default) solid var(--color-border-default)", background: "var(--color-bg-surface)", minWidth: 0 },
-    index: { fontSize: "1.5rem", fontWeight: 700, color: "var(--color-main-default)" },
-    label: { fontSize: "2.25rem", fontWeight: 700, lineHeight: 1.3 },
-    body: { margin: 0, fontSize: "1.75rem", lineHeight: 1.55, color: "var(--color-fg-secondary)" },
-    term: { display: "flex", flexDirection: "column", gap: "var(--space-2)", padding: "var(--space-5) var(--space-6)", borderRadius: "var(--radius-card)", background: "var(--color-bg-surface)", border: "var(--border-width-default) solid var(--color-border-default)" },
-    termName: { fontSize: "var(--font-size-title)", fontWeight: 700, color: "var(--color-main-default)" },
-    termBody: { margin: 0, fontSize: "var(--font-size-body)", lineHeight: 1.5 },
-  };
-
-  const Cards = ({ items }) => h("div", { style: cardCss.grid(items.length) },
-    items.map(([label, body], i) => h("div", { key: label, style: cardCss.card },
-      h("span", { style: cardCss.index }, String(i + 1).padStart(2, "0")),
-      h("strong", { style: cardCss.label }, label),
-      h("p", { style: cardCss.body }, body))));
-
-  const Terms = ({ items }) => h("div", { style: layoutCss.stack },
-    items.map(([name, body]) => h("div", { key: name, style: cardCss.term },
-      h("span", { style: cardCss.termName }, name),
-      h("p", { style: cardCss.termBody }, body))));
-
-  const Table = ({ columns, rows, widths = [] }) => h("div", { className: "table-slide", style: layoutCss.table },
-    h(DataTable, {
-      fit: true,
-      columns: columns.map((label, i) => ({ label, wrap: true, width: widths[i] })),
-      rows,
-    }));
 
   const starCss = {
     grid: { display: "grid", gridTemplateColumns: "7rem minmax(0, 1fr)", columnGap: "var(--space-8)", rowGap: "var(--space-6)", margin: 0, alignItems: "baseline" },
@@ -867,23 +719,6 @@ function currentStatus(uint256 policyId, Policy storage policy) internal view re
       h(SlideHeader, { kicker: kicker(section), title }),
       takeaway ? h(Takeaway, null, takeaway) : null,
       ...[].concat(children));
-
-  const opener = ({ section, statement, detail, sec = 4 }) =>
-    h(StatementSlide, { tone: "dark", kicker: kicker(section), statement, detail, notes: cue(sec, statement) });
-
-  const tabCss = {
-    grid: { display: "grid", gridTemplateColumns: "1fr 1fr", gridAutoFlow: "column", gridTemplateRows: "repeat(4, auto)", columnGap: "var(--space-12)", rowGap: "var(--space-5)", margin: 0, padding: 0, listStyle: "none" },
-    item: { display: "grid", gridTemplateColumns: "4.5rem minmax(0, 1fr)", alignItems: "baseline", columnGap: "var(--space-5)", padding: "var(--space-5) 0", borderBottom: "var(--border-width-default) solid var(--color-border-default)" },
-    number: { fontSize: "var(--font-size-title)", fontWeight: 700, color: "var(--color-main-default)", fontVariantNumeric: "tabular-nums" },
-    name: { fontSize: "2.25rem", fontWeight: 600, lineHeight: 1.3 },
-    points: { gridColumn: 2, fontSize: "var(--font-size-body)", color: "var(--color-fg-muted)" },
-  };
-
-  const Tabs = () => h("ol", { style: tabCss.grid },
-    SECTIONS.map((s, i) => h("li", { key: s.item, style: tabCss.item },
-      h("span", { style: tabCss.number }, String(i + 1).padStart(2, "0")),
-      h("span", { style: tabCss.name }, s.item),
-      h("span", { style: tabCss.points }, s.points))));
 
   const overview = h(Diagram, { id: "trip-insurance-flow", title: "Trip Insurance 한눈에 보기", flow: "packets" },
     h(Diagram.Group, { id: "buyer", label: "보험 구매자" },
@@ -923,21 +758,6 @@ function currentStatus(uint256 policyId, Policy storage policy) internal view re
     h(Diagram.Arrow, { from: "settle", to: "fee", step: 8, label: "수수료", packet: "arrow-down" }),
   );
 
-  const lifecycle = h(Diagram, { id: "policy-status", title: "보험 한 건의 상태", flow: "packets" },
-    h(Diagram.Node, { id: "auction", label: "모집 중", caption: "투자자 입찰", icon: "clock", col: 0, row: 1 }),
-    h(Diagram.Node, { id: "bound", label: "보장 중", caption: "판정 기다림", icon: "shield", col: 1, row: 0 }),
-    h(Diagram.Node, { id: "cancelled", label: "유찰", caption: "보험료 전액 환불", icon: "undo", col: 1, row: 2 }),
-    h(Diagram.Node, { id: "paid", label: "지급", caption: "구매자가 보장금", icon: "download", col: 2, row: 0 }),
-    h(Diagram.Node, { id: "expired", label: "만료", caption: "투자자가 보험료 몫", icon: "check", col: 2, row: 1 }),
-    h(Diagram.Node, { id: "voided", label: "무효", caption: "모두 환불", icon: "close", col: 2, row: 2 }),
-    h(Diagram.Arrow, { from: "auction", to: "bound", label: "마감 · 입찰 있음", dashed: true }),
-    h(Diagram.Arrow, { from: "auction", to: "cancelled", label: "마감 · 입찰 없음", dashed: true }),
-    h(Diagram.Arrow, { from: "bound", to: "paid", label: "조건 충족", packet: "info" }),
-    h(Diagram.Arrow, { from: "bound", to: "expired", label: "조건 미충족", packet: "info" }),
-    h(Diagram.Arrow, { from: "bound", to: "voided", label: "판정 기간 끝", dashed: true }),
-  );
-  const Zoom = ({ scale, children }) => h("div", { style: { zoom: scale, minWidth: 0 } }, children);
-
   const trust = h(Diagram, { id: "oracle-trust", title: "판정 근거", flow: "packets" },
     h(Diagram.Node, { id: "world", label: "바깥 세상", caption: "열차 지연 · 강수량 · 풍속", icon: "globe", col: 0, row: 0 }),
     h(Diagram.Node, { id: "oracle", label: "오라클", caption: "관측값에 서명", icon: "server", col: 1, row: 0 }),
@@ -962,95 +782,6 @@ function currentStatus(uint256 policyId, Policy storage policy) internal view re
     h(Diagram.Arrow, { from: "credits", to: "withdraw", step: 3, label: "출금", packet: "arrow-down" }),
   );
 
-  const LAYERS = [
-    ["구현", [["src/", ["TripInsurance.sol 보험 컨트랙트", "BookingNFT.sol 예약 NFT"]]]],
-    ["배포", [["script/", ["Deploy.s.sol", "deploy-remote.sh", "export-network.js", "local-up.sh"]], [".github/", ["release.yml", "pages.yml", "test.yml"]]]],
-    ["활용", [["ui/", ["구매자 · 투자자 화면", "발표 덱"]], ["services/", ["Mock 발급사 서버", "Mock 오라클 서버"]]]],
-    ["검증", [["test/", [`컨트랙트 테스트 ${FACTS.tests.forge}개`, `fuzz 테스트 ${FACTS.tests.fuzzTests}개 포함`]], ["e2e/", [`전체 흐름 시나리오 ${FACTS.tests.e2e}개`]]]],
-  ];
-  const layerCss = {
-    folder: { display: "flex", flexDirection: "column", gap: "var(--space-1)" },
-    path: { fontFamily: "var(--font-family-mono)", fontSize: "var(--font-size-title)", fontWeight: 700 },
-    file: { fontSize: "var(--font-size-body)", color: "var(--color-fg-secondary)", lineHeight: 1.45 },
-  };
-  const Layers = () => h("div", { style: cardCss.grid(LAYERS.length) },
-    LAYERS.map(([name, folders]) => h("div", { key: name, style: { ...cardCss.card, padding: "var(--space-6)", gap: "var(--space-5)" } },
-      h("strong", { style: { ...cardCss.label, color: "var(--color-main-default)" } }, name),
-      folders.map(([path, files]) => h("div", { key: path, style: layerCss.folder },
-        h("span", { style: layerCss.path }, path),
-        files.map((file) => h("span", { key: file, style: layerCss.file }, file)))))));
-
-  const AUCTION = [
-    ["A", "60개 × 12,000원", "60개 낙찰"],
-    ["B", "50개 × 11,000원", "40개 낙찰, 10개 몫 환불"],
-    ["C", "30개 × 10,000원", "탈락, 예치금 전액 환불"],
-  ];
-
-  const statCss = {
-    row: (n) => ({ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))`, margin: 0 }),
-    examples: { display: "grid", gridTemplateColumns: "max-content max-content minmax(0, 1fr)", columnGap: "var(--space-6)", rowGap: "var(--space-3)", margin: 0, fontSize: "var(--font-size-body)", alignItems: "baseline" },
-    id: { fontWeight: 700, color: "var(--color-main-default)" },
-    test: { fontFamily: "var(--font-family-mono)", fontSize: "var(--font-size-label)", color: "var(--color-fg-secondary)" },
-  };
-  const Metrics = ({ items }) => h("div", { className: "metrics", "data-count": items.length, style: statCss.row(items.length) },
-    items.map(([label, value, note]) => h("div", { key: label, className: "metric" }, h(Stat, { label, value, note }))));
-
-  const barCss = {
-    list: { display: "flex", flexDirection: "column", gap: "var(--space-4)", margin: 0, padding: 0, listStyle: "none" },
-    row: { display: "grid", gridTemplateColumns: "7.5rem minmax(0, 1fr) 8rem", alignItems: "center", gap: "var(--space-5)" },
-    label: { fontSize: "var(--font-size-body)", color: "var(--color-fg-secondary)", textAlign: "right" },
-    track: { height: "2rem", borderRadius: "0.375rem", background: "var(--color-bg-subtle)" },
-    bar: (ratio) => ({ width: `${Math.max(0.8, ratio * 100)}%`, height: "100%", borderRadius: "0.375rem", background: "var(--color-main-default)" }),
-    value: { fontSize: "var(--font-size-body)", fontWeight: 600, fontVariantNumeric: "tabular-nums" },
-    caption: { margin: "var(--space-5) 0 0", fontSize: "var(--font-size-label)", color: "var(--color-fg-muted)" },
-  };
-  const GasBars = () => {
-    const top = Math.max(...FACTS.gas.curve.map(([, gasUsed]) => gasUsed));
-    return h("div", null,
-      h("ol", { style: barCss.list, "aria-label": "입찰 수에 따른 배정 가스" },
-        FACTS.gas.curve.map(([bids, gasUsed]) => h("li", { key: bids, style: barCss.row },
-          h("span", { style: barCss.label }, `입찰 ${bids}건`),
-          h("div", { style: barCss.track }, h("div", { style: barCss.bar(gasUsed / top) })),
-          h("span", { style: barCss.value }, `${tenThousand(gasUsed)}만`)))),
-      h("p", { style: barCss.caption }, `힙 정렬로 바꾸기 전, 입찰 순서가 가장 불리할 때의 배정 가스 · ${FACTS.gas.remeasuredOn} 측정`));
-  };
-
-  const TESTS = [
-    ["A5", "마감 때 높은 입찰부터 배정", "test_A5_AllocatesHighestFirst"],
-    ["J3", "관측값 없이 기간이 끝나면 무효", "test_J3_NoObservationVoids"],
-  ];
-
-  const slotCss = {
-    wrap: { display: "grid", gridTemplateColumns: "auto minmax(0, 1fr)", gap: "var(--space-12)", alignItems: "center" },
-    grid: { display: "grid", gridTemplateColumns: "repeat(20, 1.5rem)", gap: "0.375rem" },
-    slot: { width: "1.5rem", height: "1.5rem", borderRadius: "0.25rem", background: "var(--color-fg-muted)", opacity: 0.55 },
-    caption: { marginTop: "var(--space-3)", fontSize: "var(--font-size-label)", color: "var(--color-fg-muted)" },
-    reject: { display: "flex", flexDirection: "column", gap: "var(--space-3)", padding: "var(--space-8)", borderRadius: "var(--radius-card)", border: "var(--border-width-strong) solid var(--color-status-critical)", background: "var(--color-bg-surface)" },
-    big: { fontSize: "2.25rem", fontWeight: 700, lineHeight: 1.3 },
-  };
-  const Slots = () => h("div", { style: slotCss.wrap },
-    h("div", null,
-      h("div", { style: slotCss.grid, role: "img", "aria-label": `입찰 자리 ${FACTS.rules.maxBids}개` },
-        Array.from({ length: FACTS.rules.maxBids }, (_, i) => h("span", { key: i, style: slotCss.slot }))),
-      h("div", { style: slotCss.caption }, `입찰 자리 ${FACTS.rules.maxBids}개 · 모두 최저가 1지분 입찰`)),
-    h("div", { style: layoutCss.stack },
-      h("div", { style: slotCss.reject },
-        h("strong", { style: slotCss.big }, `${FACTS.limits.higherBid}배 높은 입찰`),
-        h("span", { style: layoutCss.note }, "자리가 없어서 거절됩니다")),
-      h("p", { style: layoutCss.note }, "개선 방향은 자리가 차면 가장 낮은 입찰을 밀어내는 것입니다.")));
-
-  const exampleCss = {
-    row: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto minmax(0, 1fr)", gap: "var(--space-8)", alignItems: "center" },
-    box: { display: "flex", flexDirection: "column", gap: "var(--space-2)", padding: "var(--space-8)", borderRadius: "var(--radius-card)", border: "var(--border-width-default) solid var(--color-border-default)", background: "var(--color-bg-surface)" },
-    label: { fontSize: "var(--font-size-body)", color: "var(--color-fg-muted)" },
-    value: { fontSize: "var(--font-size-display)", fontWeight: 700, lineHeight: 1.1 },
-    arrow: { fontSize: "var(--font-size-heading)", color: "var(--color-fg-muted)" },
-  };
-  const CoverExample = () => h("div", { style: exampleCss.row },
-    h("div", { style: exampleCss.box }, h("span", { style: exampleCss.label }, "예약 결제 금액"), h("span", { style: exampleCss.value }, FACTS.limits.booking)),
-    h("span", { style: exampleCss.arrow, "aria-hidden": "true" }, "→"),
-    h("div", { style: { ...exampleCss.box, borderColor: "var(--color-main-default)" } }, h("span", { style: exampleCss.label }, "조건이 맞으면 받는 보장금"), h("span", { style: exampleCss.value }, FACTS.limits.coverage)));
-
   const personCss = {
     grid: { display: "grid", gridTemplateColumns: "9rem repeat(3, minmax(0, 1fr))", margin: 0, borderTop: "var(--border-width-strong) solid var(--color-border-default)" },
     head: { padding: "var(--space-3) var(--space-4)", fontSize: "var(--font-size-label)", fontWeight: 600, color: "var(--color-fg-muted)", borderBottom: "var(--border-width-default) solid var(--color-border-default)" },
@@ -1066,434 +797,202 @@ function currentStatus(uint256 policyId, Policy storage policy) internal view re
     ]));
 
   const P = (pair) => who("presenter", pair);
-  const L = (pair) => who("lead", pair);
-  const S = (pair) => who("security", pair);
-  const T = (pair) => who("test", pair);
-  const { tests, gas, reads, rehearsal, history, team, repo, commits, release } = FACTS;
+  const { tests, history, team, commits, release } = FACTS;
   const { units, maxBids, feePct } = FACTS.rules;
 
-  const followUp = [
-    `화면은 거래 확인을 ${reads.pollSeconds}초가 아니라 ${reads.pollSecondsAfter}초마다 묻습니다.`,
-    `그래서 거래 확인 대기는 약 ${reads.confirmSeconds}초에서 ${reads.confirmAfter}초로 줄었습니다.`,
-    "컨트랙트에 목록을 한 번에 돌려주는 조회 함수를 더했습니다.",
-    `지금 보험 목록과 예약 목록은 각각 호출 ${reads.callsAfter}건, ${reads.secondsAfter}초로 읽힙니다.`,
-    `${rehearsal.at}에 스크립트로 돌린 리허설에서 보험 두 건이 지급과 만료로 끝났습니다.`,
-  ].join(" ");
+  const architecture = h(Diagram, { id: "tech-architecture", title: "구성", flow: "packets" },
+    h(Diagram.Group, { id: "screens", label: "화면" },
+      h(Diagram.Node, { id: "buyer-ui", label: "구매자 화면", caption: "가입 · 보장금 받기", icon: "phone", col: 0, row: 0 }),
+      h(Diagram.Node, { id: "investor-ui", label: "투자자 화면", caption: "입찰 · 수익 받기", icon: "phone", col: 0, row: 1 }),
+    ),
+    h(Diagram.Group, { id: "contracts", label: "블록체인" },
+      h(Diagram.Node, { id: "nft", label: "비용 NFT", caption: "예약 · 결제 금액 · 소유자", icon: "file", col: 1, row: 0 }),
+      h(Diagram.Node, { id: "engine", label: "보험 컨트랙트", caption: "가입 · 경매 · 판정 · 정산", icon: "shield", col: 1, row: 1 }),
+      h(Diagram.Node, { id: "event", label: "서명 검증", caption: "오라클 서명 확인", icon: "check", col: 1, row: 2 }),
+    ),
+    h(Diagram.Group, { id: "mocks", label: "로컬 Mock 서버" },
+      h(Diagram.Node, { id: "issuer", label: "발급사 서버", caption: "비용 NFT 발급", icon: "server", col: 2, row: 0 }),
+      h(Diagram.Node, { id: "oracle", label: "오라클 서버", caption: "관측값에 서명", icon: "cloud", col: 2, row: 1 }),
+    ),
+    h(Diagram.Arrow, { from: "issuer", to: "nft", step: 1, label: "발급", packet: "file" }),
+    h(Diagram.Arrow, { from: "buyer-ui", to: "engine", step: 2, label: "가입", packet: "send" }),
+    h(Diagram.Arrow, { from: "engine", to: "nft", step: 2, label: "소유 확인", motion: "still" }),
+    h(Diagram.Arrow, { from: "investor-ui", to: "engine", step: 3, label: "입찰", packet: "send" }),
+    h(Diagram.Arrow, { from: "oracle", to: "engine", step: 4, label: "관측값", packet: "info" }),
+    h(Diagram.Arrow, { from: "engine", to: "event", step: 4, label: "서명 확인", motion: "still" }),
+  );
+
+  const diagramSlide = (title, takeaway, diagram, points, notes) =>
+    h(SplitSlide, { title, takeaway, ratio: "3:2", left: diagram, right: h(Bullets, { items: points }), notes });
+
+  const problemCss = {
+    grid: { display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "var(--space-6)", marginTop: "var(--space-8)" },
+    card: { display: "flex", flexDirection: "column", gap: "var(--space-5)", minHeight: "23rem", padding: "var(--space-8)", borderRadius: "var(--radius-card)", border: "var(--border-width-default) solid var(--color-border-default)", background: "var(--color-bg-surface)" },
+    index: { fontSize: "1.5rem", fontWeight: 700, color: "var(--color-main-default)" },
+    label: { fontSize: "2.5rem", lineHeight: 1.3 },
+    body: { margin: 0, fontSize: "1.875rem", lineHeight: 1.6, color: "var(--color-fg-secondary)" },
+    banner: { margin: "var(--space-8) 0 0", padding: "var(--space-8)", borderRadius: "var(--radius-card)", background: "var(--color-main-subtle)", fontSize: "2.125rem", fontWeight: 700, lineHeight: 1.4 },
+  };
+
+  const flowCss = {
+    sides: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-6)", marginTop: "var(--space-3)" },
+    side: { display: "flex", gap: "var(--space-4)", alignItems: "flex-start" },
+    steps: { display: "flex", flexDirection: "column", gap: "var(--space-3)", margin: 0, paddingLeft: "var(--space-5)" },
+    body: { color: "var(--color-fg-muted)", fontSize: "var(--font-size-label)" },
+  };
+
+  function FlowSide({ role, path, wallet, steps }) {
+    return h("div", { style: flowCss.side },
+      h(Screen, { path, title: `${role} 화면`, size: PHONE, wallet }),
+      h("div", null,
+        h("h3", null, role),
+        h("ol", { style: flowCss.steps }, steps.map(([title, body]) =>
+          h("li", { key: title }, h("strong", null, title), h("div", { style: flowCss.body }, body))))));
+  }
+
+  const FEE_BPS = 200n;
+
+  function feeOf(p) {
+    if (p.stored !== 4 && p.stored !== 5) return null;
+    const fee = p.policy.usedPremium * FEE_BPS / 10000n;
+    const rest = p.policy.usedPremium - fee - p.policy.unitShare * BigInt(p.policy.soldUnits);
+    return { fee, rest };
+  }
+
+  const feeCss = {
+    total: { display: "flex", flexDirection: "column", gap: "var(--space-3)", padding: "var(--space-8)", borderRadius: "var(--radius-card)", background: "var(--color-bg-surface)", border: "var(--border-width-default) solid var(--color-border-default)" },
+    label: { color: "var(--color-fg-muted)" },
+    amount: { fontSize: "5rem", fontWeight: 700, lineHeight: 1.1 },
+    note: { fontSize: "1.5rem", color: "var(--color-fg-secondary)" },
+  };
+
+  function FeeBoard() {
+    const board = useBoard(async () => {
+      const ctx = await connect();
+      return { all: await ctx.policies() };
+    });
+    const { all = [] } = board.state.data || {};
+    if (!board.state.data) return h("div", { ref: board.ref, style: boardCss.root }, h(BoardBar, { board }), h("p", { style: css.empty }, "불러오는 중…"));
+    const settled = all.map(feeOf).filter(Boolean);
+    const total = settled.reduce((sum, cut) => sum + cut.fee + cut.rest, 0n);
+    return h("div", { ref: board.ref, style: boardCss.root, onKeyDown: stop, onPointerDown: stop },
+      h(BoardBar, { board }),
+      h("div", { style: feeCss.total },
+        h("span", { style: feeCss.label }, "받은 수수료"),
+        h("span", { style: feeCss.amount }, krw(total)),
+        h("span", { style: feeCss.note }, `정산된 보험 ${settled.length}건에서 받았어요`)));
+  }
+
+  const lesson = ({ title, takeaway, source, notes, children }) =>
+    h(Slide, { notes, source },
+      h(SlideHeader, { kicker: "Lesson learned", title }),
+      takeaway ? h(Takeaway, null, takeaway) : null,
+      children);
 
   const slides = [
     h(TitleSlide, {
       tone: "dark",
-      notes: cue(9, `안녕하세요. 2조 ${TEAM.presenter}입니다. Trip Insurance는 누구나 보험에 들고, 누구나 투자자가 되는 여행 보험입니다.`),
+      notes: `안녕하세요. 2조 ${TEAM.presenter}입니다.`,
       kicker: "블록체인기술과 응용 · 기말 프로젝트 · 2조",
       title: "Trip Insurance",
-      subtitle: "누구나 보험에 들고, 누구나 투자자가 됩니다",
-      meta: h("div", null, h("div", null, "판단은 계약 전에, 지급은 코드가"), h("div", null, teamLine), h(PresenterSetup)),
+      subtitle: "누구나 보험에 들고, 누구나 투자자가 될 수 있어요",
+      meta: h("div", null, h("div", null, "판단은 계약 전에, 지급은 코드가"), h(PresenterSetup)),
     }),
-    h(Slide, { notes: cue(10, "발표는 평가표 열 항목을 여덟 구간으로 묶어 진행합니다. 시연은 다섯째 구간에서 합니다."), source: "기말과제 안내의 평가표: 발표자료 50점, 발표 30점, 팀워크 20점" },
-      h(SlideHeader, { kicker: "발표 순서", title: "발표는 평가표 열 항목을 여덟 구간으로 묶어 진행합니다" }),
-      h(Tabs)),
-
-    opener({ section: 1, statement: "일정이 틀어지면 보장금을 자동으로 받을 수 있을까요?", detail: "이 구간은 문제, 해결 방식, 기존 보험과 다른 점을 봅니다." }),
-    content({
-      section: 1,
-      notes: cue(14, "기존 여행자 보험은 사고가 난 뒤에 보험사가 지급을 정합니다. 구매자는 예약한 일정이 틀어지면 낸 돈을 돌려받아야 합니다."),
-      title: "기존 여행자 보험은 사고가 난 뒤에 보험사가 지급을 정합니다",
-      takeaway: "구매자는 예약한 일정이 틀어지면 낸 돈을 돌려받아야 합니다.",
-      source: "2조 기획의 문제 정의",
-      children: h(Cards, { items: [
-        ["상품 중심", "구매자는 보험사가 만든 상품 중에서 고릅니다. 그래서 필요 없는 보장까지 함께 삽니다."],
-        ["사후 판정", "보험사는 사고가 난 뒤에 보장 여부를 판단합니다. 그래서 지급 거절과 분쟁이 생깁니다."],
-        ["단발성 공백", "KTX, 숙소, 체험 같은 하루짜리 일정에는 맞는 보험이 없거나 가입이 번거롭습니다."],
-      ] }),
-    }),
-    content({
-      section: 1,
-      notes: cue(18, "Trip Insurance는 판단을 계약 전에 끝내고, 지급은 코드가 합니다. 구매자는 가입할 때 조건과 보험료를 정합니다. 오라클 관측값이 조건에 맞으면, 컨트랙트가 보장금을 정산합니다."),
-      title: "Trip Insurance는 판단을 계약 전에 끝내고, 지급은 코드가 합니다",
-      takeaway: "오라클 관측값이 가입 때 정한 조건에 맞으면, 컨트랙트가 보장금을 정산합니다.",
-      source: "PRD 한눈에 보기 · 요구사항 G1~S2",
-      children: h("div", { style: layoutCss.split(3, 2) },
-        overview,
-        h(Terms, { items: [
-          ["예약 NFT", "예약과 결제 금액을 담은 NFT입니다. 구매자는 예약 NFT로 가입합니다."],
-          ["오라클", "열차 지연, 강수량, 풍속 같은 관측값에 서명해 보내는 서버입니다."],
-          ["지분", `보험 한 건의 보장을 ${units}개로 나눈 단위입니다. 투자자는 지분을 입찰합니다.`],
-        ] })),
-    }),
-    content({
-      section: 1,
-      notes: cue(13, "Trip Insurance는 기존 보험과 네 가지가 다릅니다. 조건은 가입 때 정하고, 보장은 투자자가 나눠 맡고, 돈은 컨트랙트가 맡습니다."),
-      title: "Trip Insurance는 기존 보험과 네 가지가 다릅니다",
-      takeaway: "조건은 가입 때 정하고, 보장은 투자자가 나눠 맡고, 돈은 컨트랙트가 맡습니다.",
-      source: "PRD 요구사항 G2 · A · J",
-      children: h(Table, {
-        columns: ["항목", "기존 여행자 보험", "Trip Insurance"],
-        widths: ["22%", "34%", "44%"],
-        rows: [
-          ["보장 조건", "보험사가 만든 상품", "구매자가 가입할 때 정함"],
-          ["지급 판단", "사고 뒤 보험사 심사", "가입 때 정한 조건을 코드가 판정"],
-          ["보장을 맡는 쪽", "보험사", "지분을 낙찰받은 투자자"],
-          ["돈을 맡는 쪽", "보험사", "컨트랙트"],
-        ],
-      }),
-    }),
-
-    opener({ section: 2, statement: "보험을 컨트랙트로 만들 때 무엇을 고려해야 할까요?", detail: "이 구간은 시간, 신뢰, 자산, 가스 네 가지를 봅니다." }),
-    content({
-      section: 2,
-      notes: cue(13, "블록체인은 마감 시각에 스스로 실행되지 않습니다. 그래서 마감 뒤 처음 들어온 호출이 밀린 상태 전환을 먼저 실행합니다. 이 방식이 지연 실행입니다.", "다음 판정이나 청구가 첫 줄에서 밀린 체결이나 무효를 먼저 실행합니다. 그전까지 상태 조회는 같은 규칙으로 지금 상태를 계산만 합니다."),
-      title: "블록체인은 마감 시각에 스스로 실행되지 않습니다",
-      takeaway: "그래서 마감 뒤 처음 들어온 호출이 밀린 상태 전환을 먼저 실행합니다.",
-      source: "기술 문서 '시간' · 테스트 test_Lazy 4개",
-      children: h("div", { style: layoutCss.split(2, 1) },
-        h(Zoom, { scale: 1.25 }, lifecycle),
-        h("div", { style: layoutCss.stack },
-          h("p", { style: layoutCss.lead }, "밀린 전환을 다음 호출이 실행하는 방식을 지연 실행이라고 부릅니다."),
-          h("p", { style: layoutCss.note }, "점선 전환은 기한이 지난 뒤 처음 들어온 호출이 실행합니다."),
-          h("p", { style: layoutCss.note }, "화면은 조회만으로 지금 상태를 계산합니다."))),
-    }),
-    content({
-      section: 2,
-      notes: cue(13, "블록체인은 열차 지연과 날씨를 스스로 알지 못합니다. 그래서 컨트랙트는 보험 조건에 적힌 오라클의 서명만 판정 근거로 받습니다.", "배포자만 오라클을 승인하고, 컨트랙트는 가입할 때만 승인 여부를 확인합니다. 그래서 승인을 거둬도 이미 든 보험은 그 오라클이 판정합니다."),
-      title: "블록체인은 열차 지연과 날씨를 스스로 알지 못합니다",
-      takeaway: "그래서 컨트랙트는 보험 조건에 적힌 오라클의 서명만 판정 근거로 받습니다.",
-      source: `기술 문서 '판정' · '오라클 신뢰' · 테스트 test_J1_RejectsOtherSigners · 오라클 허용 목록: ${TEAM.lead} PR #28`,
-      children: [
-        h(Zoom, { key: "diagram", scale: 1.6 }, trust),
-        h("div", { key: "facts", style: cardCss.grid(3) },
-          h("p", { style: layoutCss.lead }, "서명 내용에는 체인 번호와 컨트랙트 주소가 들어갑니다."),
-          h("p", { style: layoutCss.lead }, "다른 체인이나 다른 컨트랙트에서는 같은 서명을 쓸 수 없습니다."),
-          h("p", { style: layoutCss.lead }, "배포자가 승인한 오라클만 보험 조건에 적을 수 있습니다.")),
-      ],
-    }),
-    content({
-      section: 2,
-      notes: cue(13, "컨트랙트가 보험료와 보장금을 직접 맡습니다. 투자자는 입찰할 때 보장금 전액을 맡깁니다. 정산 금액은 주소별 잔액에 쌓이고, 각자 출금합니다."),
-      title: "컨트랙트가 보험료와 보장금을 직접 맡습니다",
-      takeaway: "정산 금액은 주소별 잔액에 쌓이고, 각자 출금합니다.",
-      source: "기술 문서 '정산' · 요구사항 A4 · 테스트 test_WithdrawPaysOutCredits",
-      children: [
-        h(Zoom, { key: "diagram", scale: 1.6 }, custody),
-        h("div", { key: "facts", style: cardCss.grid(3) },
-          h("p", { style: layoutCss.lead }, "투자자는 입찰할 때 보장금 전액을 맡깁니다."),
-          h("p", { style: layoutCss.lead }, "한 주소의 송금이 실패해도 다른 사람의 정산은 막히지 않습니다."),
-          h("p", { style: layoutCss.lead }, "출금은 잔액을 0으로 바꾼 뒤에 송금합니다.")),
-      ],
-    }),
-    content({
-      section: 2,
-      notes: cue(15, `입찰이 많을수록 배정 비용이 커집니다. 그래서 보험 한 건의 입찰을 ${maxBids}건으로 제한했습니다. 배정을 힙 정렬로 바꾼 뒤 입찰 ${maxBids}건 배정 가스는 ${tenThousand(gas.bind200)}만에서 ${tenThousand(gas.bind200After)}만으로 줄었습니다.`, `청구와 목록 조회는 그 보험의 입찰 전체를 읽습니다. 그래서 힙 정렬 뒤에도 입찰 ${maxBids}건 제한이 두 호출의 비용을 묶습니다.`),
-      title: "입찰이 많을수록 배정 비용이 커집니다",
-      takeaway: `그래서 보험 한 건의 입찰을 ${maxBids}건으로 제한했습니다.`,
-      source: `측정: ${TEAM.test} (${gas.measuredOn}) · 재측정 ${gas.remeasuredOn} · 테스트 test_A5_BindFitsInABlockAtMaxBids`,
-      children: h("div", { style: layoutCss.split(3, 2) },
-        h(GasBars),
-        h("div", { style: layoutCss.stack },
-          h("div", { className: "metric" }, h(Stat, { label: `입찰 ${maxBids}건 배정 가스 · 힙 정렬 전`, value: `${tenThousand(gas.bind200)}만`, note: "삽입 정렬 · 입찰 순서가 가장 불리할 때" })),
-          h("div", { className: "metric" }, h(Stat, { label: "배정을 힙 정렬로 바꾼 뒤", value: `${tenThousand(gas.bind200After)}만`, note: `테스트가 ${tenThousand(gas.bindLimit)}만 가스 미만을 확인합니다` })))),
-    }),
-
-    opener({ section: 3, statement: "컨트랙트와 배포, 활용 코드를 어떻게 나눴을까요?", detail: "이 구간은 저장소 구성과 배포 흐름을 봅니다." }),
-    content({
-      section: 3,
-      notes: cue(16, "저장소는 구현, 배포, 활용, 검증 코드를 폴더로 나눕니다. 화면과 Mock 서버는 컨트랙트를 부르기만 합니다. Mock 서버는 실제 예약 발급사와 오라클을 대신합니다."),
-      title: "저장소는 구현, 배포, 활용, 검증 코드를 폴더로 나눕니다",
-      takeaway: "화면과 Mock 서버는 컨트랙트를 부르기만 합니다.",
-      source: `기술 문서 '구성' · README 구성 표와 PR 테스트 CI: ${TEAM.test}`,
-      children: [
-        h(Layers, { key: "layers" }),
-        h("p", { key: "deploy", style: layoutCss.note }, "배포 스크립트 하나가 로컬 체인과 Base Sepolia에 같은 컨트랙트를 올립니다. 컨트랙트가 바뀐 릴리스를 머지하면 CI가 테스트한 뒤 배포합니다."),
-        h("p", { key: "mock", style: layoutCss.note }, "Mock 서버는 실제 예약 발급사와 오라클을 대신합니다. 실제 서비스로 바꿔도 컨트랙트는 그대로 씁니다."),
-      ],
-    }),
-
-    opener({ section: 4, statement: "핵심 규칙은 어떤 코드로 실행될까요?", detail: "이 구간은 배정, 판정, 지연 실행 세 곳을 봅니다." }),
-    content({
-      section: 4,
-      notes: cue(15, `체결은 지분당 보장금액이 높은 입찰부터 지분 ${units}개를 채웁니다. 같은 금액이면 먼저 낸 입찰이 앞서고, 하나도 팔리지 않으면 유찰됩니다.`, "힙의 키는 위쪽 비트에 지분당 보장금액을, 아래 16비트에 65535에서 입찰 번호를 뺀 값을 담습니다. 그래서 힙은 금액이 높은 입찰부터 꺼내고, 금액이 같으면 먼저 낸 입찰을 먼저 꺼냅니다."),
-      title: `체결은 지분당 보장금액이 높은 입찰부터 지분 ${units}개를 채웁니다`,
-      takeaway: "같은 금액이면 먼저 낸 입찰이 앞서고, 하나도 팔리지 않으면 유찰됩니다.",
-      source: codeSource(CODE.bind, `테스트 A5 · A6 · A8 · 배정 비교 fuzz ${num(tests.rankingRuns)}회`),
-      children: h("div", { style: layoutCss.split(3, 2) },
-        h(CodeBlock, { code: CODE.bind.code, lang: "tsx", title: `${CODE.file} · ${CODE.bind.name}` }),
-        h("div", { style: layoutCss.stack },
-          h("p", { style: layoutCss.lead }, "PRD의 경매 예시"),
-          h(Table, { columns: ["투자자", "입찰", "배정"], widths: ["20%", "38%", "42%"], rows: AUCTION }),
-          h("p", { style: layoutCss.note }, "힙의 키는 지분당 보장금액과 입찰 순서를 함께 담습니다."))),
-    }),
-    content({
-      section: 4,
-      notes: cue(15, `판정은 조건의 오라클이 서명한 값만 받아 지급과 만료를 정합니다. 판정 때 체결 보험료의 ${feePct}%와 나눗셈 나머지가 플랫폼 잔액으로 갑니다.`),
-      title: "판정은 조건의 오라클이 서명한 값만 받아 지급과 만료를 정합니다",
-      takeaway: `판정 때 체결 보험료의 ${feePct}%와 나눗셈 나머지가 플랫폼 잔액으로 갑니다.`,
-      source: codeSource(CODE.settle, "테스트 J1 · J2 · S2"),
-      children: h(CodeBlock, { code: CODE.settle.code, lang: "tsx", title: `${CODE.file} · ${CODE.settle.name}` }),
-    }),
-    content({
-      section: 4,
-      notes: cue(14, "밀린 상태 전환은 다음 호출이 먼저 실행합니다. 판정과 청구는 시작할 때 밀린 전환을 실행합니다. 상태 조회는 저장하지 않고 지금 상태를 계산합니다."),
-      title: "밀린 상태 전환은 다음 호출이 먼저 실행합니다",
-      takeaway: "상태 조회는 저장하지 않고 지금 상태를 계산합니다.",
-      source: codeSource(CODE.lazy, "테스트 test_Lazy 4개"),
-      children: h(CodeBlock, { code: CODE.lazy.code, lang: "tsx", title: `${CODE.file} · ${CODE.lazy.name}` }),
-    }),
-
-    opener({ section: 5, statement: "보험 두 건을 끝까지 돌려 보겠습니다", detail: "Base Sepolia 테스트넷에서 한 건은 지급으로, 한 건은 만료로 끝납니다." }),
-    content({
-      section: 5,
-      notes: cue(8, "시연 지갑이 입찰에 쓸 테스트 ETH를 보냅니다. 할 일: 보낼 지갑이 0개면 바로 넘깁니다. 지갑이 있으면 보냅니다."),
-      title: "시연 지갑이 입찰에 쓸 테스트 ETH를 보냅니다",
-      takeaway: "잔액이 모자란 지갑만 정한 금액까지 채웁니다.",
-      source: "시연 지갑 → 투자자 화면의 지갑 · Base Sepolia 테스트 ETH",
-      children: h(FundBoard),
-    }),
-    content({
-      section: 5,
-      notes: cue(45, "구매자는 예약으로 보험을 들고, 투자자는 지분을 입찰합니다. 할 일: 구매자 화면에서 서핑 보험 A에 가입합니다. 가입 화면을 연 뒤 20초 안에 가입을 누릅니다. 투자자 화면에서 A에 입찰합니다. 가입은 requestPolicy, 입찰은 placeBid입니다."),
-      title: "구매자는 예약으로 보험을 들고, 투자자는 지분을 입찰합니다",
-      takeaway: "구매자 화면은 가입 함수를, 투자자 화면은 입찰 함수를 부릅니다.",
-      source: "구매자 화면: 시연 지갑 · 투자자 화면: 이 브라우저의 임시 지갑",
-      children: h("div", { style: { display: "grid", gridTemplateColumns: "max-content max-content minmax(0, 1fr)", gap: "var(--space-8)", alignItems: "start" } },
-        h("div", { style: screenCss.labelled }, h("span", { style: screenCss.label }, "구매자 화면"), h(Screen, { path: "buy/", title: "구매자 화면", size: PHONE })),
-        h("div", { style: screenCss.labelled }, h("span", { style: screenCss.label }, "투자자 화면"), h(Screen, { path: "", title: "투자자 화면", size: PHONE, wallet: "temp" })),
-        h("div", { style: { ...screenCss.labelled, maxWidth: "30rem" } }, h("span", { style: screenCss.label }, "컨트랙트 함수"), h(FunctionStrip, { on: [0, 1], vertical: true }))),
-    }),
-    content({
-      section: 5,
-      notes: cue(60, "오라클이 관측값에 서명하면 컨트랙트가 지급과 만료를 정합니다. 할 일: 구매자 화면에서 A를 체결하고, 체결이 끝나면 B를 체결합니다. 이벤트 발생기에서 강릉 풍속 O, 숙소 폭우 X를 누릅니다. 두 보험 모두 판정에 서명해 보냈다는 문구가 뜨면 구매자가 출금합니다. 그다음 ← 키로 앞 장에 돌아가 투자자 화면에서 청구하기를 누르고, → 키 두 번으로 기록 장에 갑니다. 청구하기가 아직 없으면 휴대폰 옆 새로고침을 누릅니다. nonce 오류가 뜨면 같은 버튼을 다시 누릅니다."),
-      title: "오라클이 관측값에 서명하면 컨트랙트가 지급과 만료를 정합니다",
-      takeaway: "강릉 풍속은 O, 숙소 폭우는 X로 보냅니다.",
-      source: "판정 서명: 이벤트 발생기에 넣은 오라클 키 · 보험 A: 서핑 강풍 · 보험 B: 숙소 폭우",
-      children: h("div", { style: { display: "grid", gridTemplateColumns: "auto minmax(0, 1fr)", gap: "var(--space-8)", alignItems: "start" } },
+    h(Slide, { notes: "기존 보험의 불편한 점 세 가지를 짚어요." },
+      h(SlideHeader, { title: "여행자 보험, 이런 점이 불편했어요" }),
+      h(Takeaway, null, "필요 없는 보장까지 사야 하고, 보험금은 사고가 난 뒤에 사람이 정해요."),
+      h("div", { style: problemCss.grid }, [
+        ["상품 중심", "보험사가 만든 상품 중에서 골라야 해서, 필요 없는 보장까지 함께 사게 돼요."],
+        ["사후 판정", "사고가 나고 나서 보험사가 보장 여부를 판단해요. 그래서 지급 거절과 분쟁이 생겨요."],
+        ["단발성 공백", "KTX, 숙소, 체험처럼 하루짜리 일정은 보험 상품이 없거나 가입이 번거로워요."],
+      ].map(([label, body], i) => h("div", { key: label, style: problemCss.card },
+        h("span", { style: problemCss.index }, String(i + 1).padStart(2, "0")),
+        h("strong", { style: problemCss.label }, label),
+        h("p", { style: problemCss.body }, body)))),
+      h("p", { style: problemCss.banner }, "예약한 일정이 틀어지면, 조건만 맞을 때 낸 돈을 바로 돌려받을 수 있어야 해요."),
+    ),
+    diagramSlide("블록체인으로 해결하기", "판단은 계약 전에 끝내고, 지급은 코드가 해요.", overview, [
+      "사전 판단: 구매자가 계약 전에 보장 조건과 보험료를 정해요",
+      "시장 가격: 지분 100개를 지분당 보장금액이 높은 입찰부터 나눠요",
+      "코드 지급: 오라클 관측값이 조건에 맞으면 승인 없이 바로 지급해요",
+      "누구나 투자: 적은 돈으로 지분을 사서 보험료를 나눠 받아요",
+    ], "번호 순서대로 가입 → 입찰 → 체결 → 판정 → 정산을 설명해요."),
+    diagramSlide("아키텍처", "자산과 판정은 컨트랙트 하나가 맡고, Mock 서버는 비용 NFT와 관측값만 공급해요.", architecture, [
+      "보험 컨트랙트: 자산을 보관하고 규칙을 실행해요",
+      "비용 NFT: 예약을 증명해요",
+      "발급사 · 오라클 서버: Mock 서버로, 데이터만 공급해요",
+      "마감 뒤 상태 전환은 다음 호출 때 함께 처리해요",
+      "정산 금액은 주소별 잔액에 쌓이고, 각자 출금해요",
+    ], "실제 발급사와 오라클로 바꿔도 컨트랙트는 그대로 써요."),
+    h(Slide, { notes: "투자자 화면의 지갑에 입찰용 테스트 ETH를 보내요. 잔액이 이미 있으면 바로 넘어가요." },
+      h(SlideHeader, { title: "테스트 ETH 보내기" }),
+      h(Takeaway, null, "시연자가 투자자 화면의 지갑에 입찰용 테스트 ETH를 보내요."),
+      h(FundBoard),
+    ),
+    h(Slide, { notes: "화면은 실제 시연 페이지예요. 직접 눌러 보면서 흐름을 설명해요. 할 일: 구매자 화면에서 서핑 보험에 가입하고, 투자자 화면에서 그 보험에 입찰해요." },
+      h(SlideHeader, { title: "구매자와 투자자의 화면" }),
+      h(Takeaway, null, "구매자는 예약으로 보험을 들고, 투자자는 지분을 사서 보험료를 나눠 받아요."),
+      h("div", { style: flowCss.sides },
+        h(FlowSide, { role: "구매자", path: "buy/", steps: [
+          ["예약 불러오기", "예약 앱에서 예약 NFT를 가져와요."],
+          ["보험 들기", "조건과 보험료를 확인하고 가입해요."],
+          ["체결 확인", "입찰이 마감되면 보장금액이 정해져요."],
+          ["출금", "조건을 충족하면 보장금을 출금해요."],
+        ] }),
+        h(FlowSide, { role: "투자자", path: "", wallet: "temp", steps: [
+          ["보험 고르기", "입찰할 수 있는 보험과 조건을 살펴봐요."],
+          ["입찰", "지분 수와 지분당 보장금액을 정해 입찰해요."],
+          ["낙찰 확인", "보장금액이 높은 입찰부터 지분을 받아요."],
+          ["출금", "보험이 만료되면 보험료 몫을 출금해요."],
+        ] }))),
+    h(Slide, { notes: "할 일: 구매자 화면에서 지금 체결하기를 눌러요. 체결되면 이벤트 발생기에서 강릉 풍속 O, 숙소 폭우 X를 눌러요. 판정이 나면 구매자가 출금하고, ← 키로 앞 장에 돌아가 투자자 화면에서 청구하기를 눌러요." },
+      h("div", { style: { display: "grid", gridTemplateColumns: "auto minmax(0, 1fr)", gap: "var(--space-8)", alignItems: "start" } },
         h(Screen, { path: "buy/", title: "구매자 화면", size: BIG_PHONE }),
         h("div", { style: { ...layoutCss.stack, gap: "var(--space-4)" } },
-          h(FunctionStrip, { on: [2, 3, 4, 5] }),
+          h(SlideHeader, { title: "보험 가입과 오라클 판정" }),
+          h(Takeaway, null, "오라클이 관측값에 서명해서 보내면, 컨트랙트가 지급할지 만료할지 정해요."),
           h(OracleBoard))),
-    }),
-    content({
-      section: 5,
-      notes: cue(22, "가입부터 청구까지 모든 단계가 블록에 남습니다. 할 일: 슬라이드가 열릴 때마다 시연 지갑 주소의 최신 보험을 다시 조회합니다. 블록을 왼쪽부터 짚습니다. 시연이 실패해 이전 보험을 보여 줄 때는 이 장을 20초쯤 먼저 엽니다."),
-      title: "가입부터 청구까지 모든 단계가 블록에 남습니다",
-      takeaway: "구매자 주소 하나로 누구나 보험 기록을 확인합니다.",
-      source: "컨트랙트 이벤트: PolicyRequested · BidPlaced · PolicyBound · Settled · Claimed",
-      children: h(PolicyHistory),
-    }),
-
-    opener({ section: 6, statement: "무엇이 동작하고, 무엇이 남았을까요?", detail: "이 구간은 구현 환경, 검증 결과, 남은 한계, 네 사람의 구현 시도를 봅니다." }),
-    content({
-      section: 6,
-      notes: cue(11, "Solidity와 Foundry로 만들고, Base Sepolia에 올렸습니다. 개발에는 Claude Code를 썼고, 규칙은 테스트로 확인했습니다."),
-      title: "Solidity와 Foundry로 만들고, Base Sepolia에 올렸습니다",
-      takeaway: "2조는 AI 코딩 도구 Claude Code로 개발하고, 규칙은 테스트로 확인했습니다.",
-      source: "foundry.toml · package.json · .github/workflows",
-      children: h(Table, {
-        columns: ["영역", "도구"],
-        widths: ["34%", "66%"],
-        rows: [
-          ["컨트랙트", `Solidity ${FACTS.stack.solidity}`],
-          ["테스트 · 로컬 체인", "Foundry (forge, anvil)"],
-          ["화면 · Mock 서버", `JavaScript, ethers ${FACTS.stack.ethers}`],
-          ["배포", "GitHub Actions, GitHub Pages, Base Sepolia"],
-          ["개발 도구", "Claude Code (AI 코딩 도구)"],
-        ],
-      }),
-    }),
-    content({
-      section: 6,
-      notes: cue(13, `요구사항 ${FACTS.requirements.count}개마다 같은 번호의 테스트가 있습니다. 컨트랙트 테스트 ${tests.forge}개와 전체 흐름 시나리오 ${tests.e2e}개가 모두 통과합니다. 컨트랙트 테스트는 이전 릴리스보다 ${tests.forge - tests.forgeBefore}개 늘었습니다.`),
-      title: `요구사항 ${FACTS.requirements.count}개마다 같은 번호의 테스트가 있습니다`,
-      takeaway: `컨트랙트 테스트 ${tests.forge}개와 전체 흐름 시나리오 ${tests.e2e}개가 모두 통과합니다.`,
-      source: `docs/prd.html (${FACTS.requirements.groups}) · test/ · e2e/run.js · 실행 ${FACTS.asOf}`,
-      children: [
-        h(Metrics, { key: "metrics", items: [
-          ["PRD 요구사항", `${FACTS.requirements.count}개`, FACTS.requirements.groups],
-          ["컨트랙트 테스트", `${tests.forge}개`, `이전 릴리스 ${tests.forgeBefore}개 · 모두 통과`],
-          ["전체 흐름 시나리오", `${tests.e2e}개`, `이전 릴리스 ${tests.e2eBefore}개 · 모두 통과`],
-          ["fuzz 테스트", `${tests.fuzzTests}개`, `자금 보존 ${num(tests.fuzzRuns)}회 · 배정 비교 ${num(tests.rankingRuns)}회`],
-        ] }),
-        h("div", { key: "examples", style: statCss.examples },
-          TESTS.flatMap(([id, rule, name]) => [
-            h("span", { key: `${id}-id`, style: statCss.id }, id),
-            h("span", { key: `${id}-rule` }, rule),
-            h("span", { key: `${id}-name`, style: statCss.test }, `→ ${name}`),
-          ])),
-      ],
-    }),
-    content({
-      section: 6,
-      notes: cue(13, "판정은 오라클 한 곳의 서명을 믿어야 합니다. 실제 서비스는 공신력 있는 데이터 제공자가 오라클을 맡아야 합니다. 시연에서는 지갑 하나가 구매자와 오라클까지 모든 역할을 맡습니다."),
-      title: "판정은 오라클 한 곳의 서명을 믿어야 합니다",
-      takeaway: "실제 서비스는 공신력 있는 데이터 제공자가 오라클을 맡아야 합니다.",
-      source: `기술 문서 '오라클 신뢰' · '예약의 진위' · ${securityReview} · 오라클 허용 목록: ${TEAM.lead} PR #28`,
-      children: h(Table, {
-        columns: ["항목", "지금 (PoC)", "다음 단계"],
-        widths: ["20%", "46%", "34%"],
-        rows: [
-          ["판정 데이터", "Mock 오라클이 서명", "공신력 있는 데이터 제공자가 서명"],
-          ["오라클 지정", "가입 때 배포자가 승인한 오라클만 받음 · 승인을 거두면 새 가입만 막힘", "공신력 있는 제공자만 승인"],
-          ["예약 진위", "Mock 발급사가 발급", "예약 발급사가 직접 발급"],
-          ["역할 지갑", "지갑 하나가 배포자 · 발급사 · 오라클 · 수수료 지갑 · 구매자", "역할마다 다른 지갑, 오라클의 가입 금지"],
-        ],
-      }),
-    }),
-    content({
-      section: 6,
-      notes: cue(12, `입찰 ${maxBids}건이 차면 더 높은 입찰도 들어오지 못합니다. 최저가 입찰 ${maxBids}건이 자리를 채우면, ${FACTS.limits.higherBid}배 높은 입찰도 거절됩니다.`),
-      title: `입찰 ${maxBids}건이 차면 더 높은 입찰도 들어오지 못합니다`,
-      takeaway: `최저가 입찰 ${maxBids}건이 자리를 채우면, ${FACTS.limits.higherBid}배 높은 입찰도 거절됩니다.`,
-      source: `${securityReview} · ${FACTS.files.limits} · 기술 문서 '경매 방식'`,
-      children: h(Slots),
-    }),
-    content({
-      section: 6,
-      notes: cue(12, "보장금은 실제 손해와 따로 정해집니다. 보장 상한이 없어서 2 ETH 예약으로 50 ETH 보장을 살 수 있습니다. 도박처럼 쓰이는 문제는 다음 과제입니다."),
-      title: "보장금은 실제 손해와 따로 정해집니다",
-      takeaway: `보장 상한이 없어서 ${FACTS.limits.booking} 예약으로 ${FACTS.limits.coverage} 보장을 살 수 있습니다.`,
-      source: `기술 문서 '중복 가입' · '실제 손해와 차이' · ${securityReview} · ${FACTS.files.limits}`,
-      children: [
-        h(CoverExample, { key: "example" }),
-        h("div", { key: "notes", style: layoutCss.stack },
-          h("p", { style: layoutCss.note }, "비가 와도 일정이 진행되면, 구매자는 손해 없이 보장금을 받습니다."),
-          h("p", { style: layoutCss.note }, `처음 설계의 ${history.cap}% 보장 상한은 ${history.rewriteDate} 단순화 때 뺐습니다. 도박처럼 쓰이는 문제는 다음 과제입니다.`)),
-      ],
-    }),
-    content({
-      section: 6,
-      notes: cue(13, `${P("은/는")} 설계를 줄이고 코드를 처음부터 다시 썼습니다. PRD 요구사항을 먼저 고정했고, 다시 쓴 코드는 같은 날 Base Sepolia에 배포됐습니다.`),
-      title: `${P("은/는")} 설계를 줄이고 코드를 처음부터 다시 썼습니다`,
-      source: `${history.planDate} 개선 계획 · git log (${history.rewriteDate} 루트 커밋, v0.3.0 · v0.6.0 · v0.7.0 배포)`,
+    ),
+    h(Slide, { notes: "가입자 주소를 넣으면 그 주소의 최신 보험이 블록 순서대로 보여요." },
+      h(SlideHeader, { title: "보험 한 건의 기록" }),
+      h(Takeaway, null, "가입부터 청구까지 모든 단계가 블록에 남아서, 주소 하나로 누구나 확인할 수 있어요."),
+      h(PolicyHistory),
+    ),
+    h(Slide, { notes: "정산이 끝난 보험마다 체결 보험료의 2%와 끝전이 플랫폼 지갑 크레딧으로 쌓여요." },
+      h(SlideHeader, { title: "플랫폼 수수료" }),
+      h(Takeaway, null, "보험이 정산될 때마다 체결 보험료의 2%가 플랫폼 지갑으로 들어와요."),
+      h(FeeBoard),
+    ),
+    lesson({
+      notes: "따로 검토한 세 사람의 지적이 겹친 곳부터 고쳤어요.",
+      title: "세 사람이 따로 검토한 결과가 최종 컨트랙트와 테스트에 들어갔어요",
+      source: `${history.syncDate} 싱크 회의록 · 검토 문서 ${team.reviews}개 · PR #28 · 패치 ${team.patches}개 · 커밋 ${commits.allowlist}`,
       children: h(Star, { rows: [
-        ["상황", `1차 구현은 투자 풀, 2차 거래, 자동 실행 서버까지 담았습니다. ${history.planDate} 점검에서 고칠 항목이 ${history.fixItems}개였습니다.`],
-        ["과제", `${P("은/는")} 누구나 열어 보는 공개 PoC를 발표 전에 만들어야 했습니다.`],
-        ["행동", `${P("은/는")} ${history.rewriteDate}에 PRD 요구사항을 먼저 고정했습니다. 그다음 가입, 경매, 판정, 정산만 남기고 코드를 처음부터 다시 썼습니다.`],
-        ["결과", `다시 쓴 코드는 같은 날 테스트를 통과하고 Base Sepolia에 배포됐습니다. ${history.cap}% 보장 상한도 함께 빠졌습니다. ${S("은/는")} 보장 상한이 없는 점을 한계로 짚었습니다.`],
+        ["상황", `${history.syncDate} 싱크에서 팀은 덱과 컨트랙트를 함께 봤어요.`],
+        ["과제", "팀원 세 명은 각자 따로 검토하고, 의견과 예상 질문을 보내기로 했어요."],
+        ["행동", `세 사람은 검토 문서 ${team.reviews}개, 예상 질문 ${team.questions}개, PR 1개, 패치 ${team.patches}개를 보냈어요. ${P("은/는")} 검토를 하나로 합치고, 넣을 것을 골랐어요.`],
+        ["결과", `오라클 허용 목록은 ${release.version} 컨트랙트에 들어갔어요. fuzz 테스트, PR 테스트 CI, README 패치 ${team.patchesMerged}개가 병합됐어요. 세 검토 모두 한계를 짚었고, 한계 ${team.limits}가지는 재현 테스트로 저장소에 남았어요.`],
+        ["교훈", "따로 검토하면, 겹치는 지적이 우선순위가 돼요."],
       ] }),
     }),
-    content({
-      section: 6,
-      notes: cue(13, `${L("은/는")} PR #28로 오라클 허용 목록을 만들었습니다. ${P("은/는")} 그 허용 목록을 공동 작성 커밋으로 반영했습니다. PR #28은 열려 있습니다.`),
-      title: `${L("은/는")} PR #28로 오라클 허용 목록을 만들었습니다`,
-      source: `PR #28 · docs/code-changes.md · 공동 작성 커밋 ${commits.allowlist} · 테스트 ${tests.pr28}개 실행 ${FACTS.asOf}`,
-      children: h(Star, {
-        rows: [
-          ["상황", "기존 코드는 구매자가 보험 조건에 아무 주소나 오라클로 적게 허용했습니다. 구매자가 자기 지갑을 적으면 스스로 '조건 충족'에 서명해 보장금을 받았습니다."],
-          ["과제", `${L("은/는")} 판정 권한을 승인된 오라클로 제한하려 했습니다.`],
-          ["행동", `${L("은/는")} PR #28을 열었습니다. PR #28은 오라클 허용 목록, NFT당 보험 1건, 서명 v · s 검사를 더합니다. ${L("은/는")} 테스트 ${tests.pr28Added}개와 변경 설명서도 더했습니다.`],
-          ["결과", `${L("은/는")} 작성 환경에서 테스트를 돌리지 못했습니다. ${S("과/와")} ${P("이/가")} 돌려 보니 테스트 ${tests.pr28}개가 모두 통과했습니다. ${P("은/는")} PR #28의 허용 목록을 공동 작성 커밋으로 반영했습니다. ${FACTS.asOf} 현재 PR #28은 열려 있습니다.`],
-        ],
-        note: "기술 문서는 같은 예약의 여러 번 가입을 허용합니다. 그래서 NFT당 보험 1건은 넣지 않았습니다. 판정은 보험마다 한 번만 됩니다. 그래서 v · s 검사는 넣지 않았습니다. 컨트랙트는 오라클의 입찰만 막고, 오라클의 가입은 막지 않습니다.",
-      }),
-    }),
-    content({
-      section: 6,
-      notes: cue(13, `${T("은/는")} 돈이 새지 않는지 무작위 입력 ${num(tests.fuzzRuns)}번으로 확인했습니다. fuzz 테스트는 무작위 입력을 많이 넣어 성질을 확인하는 테스트입니다.`),
-      title: `${T("은/는")} 돈이 새지 않는지 무작위 입력 ${num(tests.fuzzRuns)}번으로 확인했습니다`,
-      source: `패치 ${team.patches}개 (CI · README · 덱 · fuzz) · ${FACTS.files.fuzz} · 재실행 ${FACTS.asOf}`,
-      children: h(Star, {
-        rows: [
-          ["상황", `테스트는 사례 ${tests.forgeBefore}개였습니다. CI는 릴리스 뒤 배포 단계에서만 테스트를 돌렸습니다.`],
-          ["과제", `${T("은/는")} 입찰과 판정을 무작위로 바꿔도 돈이 새지 않는지 확인하려 했습니다.`],
-          ["행동", `${T("은/는")} 자금 보존 fuzz 테스트를 짰습니다. fuzz 테스트는 입찰 0~${tests.fuzzMaxBids}건과 결과 네 가지를 ${num(tests.fuzzRuns)}번 섞습니다. ${T("은/는")} PR 테스트 CI와 README 구성 표도 패치로 보냈습니다.`],
-          ["결과", `fuzz 테스트는 ${num(tests.fuzzRuns)}번 모두 통과했고, 일부러 망가뜨린 코드 ${tests.mutantsCaught}개를 모두 잡았습니다. fuzz, PR 테스트 CI, README 패치 ${team.patchesMerged}개가 병합됐습니다.`],
-        ],
-        note: "fuzz 테스트는 무작위 입력을 많이 넣어 성질을 확인하는 테스트입니다.",
-      }),
-    }),
-    content({
-      section: 6,
-      notes: cue(13, `${S("은/는")} 공격자 관점에서 한계 ${team.limits}가지를 찾았습니다. 앞의 두 한계 장이 그 가운데 중요도가 높은 ${team.limitsHigh}가지입니다.`),
-      title: `${S("은/는")} 공격자 관점에서 한계 ${team.limits}가지를 찾았습니다`,
-      source: `${securityReview} 문서 · ${FACTS.files.limits} · ${FACTS.asOf}`,
-      children: h(Star, {
-        rows: [
-          ["상황", "팀은 PR #28을 병합할지, 남은 위험이 무엇인지 정해야 했습니다."],
-          ["과제", `${S("은/는")} 가입부터 정산까지 공격자 관점에서 위험의 우선순위를 정하려 했습니다.`],
-          ["행동", `${S("은/는")} PR #28 검증 결과, 한계 ${team.limits}가지와 중요도, 예상 질문 ${team.questionsSecurity}개를 정리했습니다.`],
-          ["결과", `한계 ${team.limits}가지의 재현 테스트는 저장소에 반영됐습니다. 앞의 두 한계 장은 중요도가 높은 ${team.limitsHigh}가지를 다룹니다.`],
-        ],
-        note: "다섯 한계는 입찰 자리 독점, 보장 상한 없음, 여행 전 판정, 최소 보장금액 미달, 예약 양도입니다.",
-      }),
-    }),
-
-    opener({ section: 7, statement: "무엇이 잘됐고, 무엇이 실패했을까요?", detail: "이 구간은 팀의 성공, 팀의 실패, 네 사람의 교훈을 봅니다." }),
-    content({
-      section: 7,
-      notes: cue(14, "따로 검토한 세 사람이 모두 한계 장이 없다고 짚었습니다. 따로 검토하면, 겹치는 지적이 우선순위가 됩니다."),
-      title: "따로 검토한 세 사람이 모두 한계 장이 없다고 짚었습니다",
-      source: `${history.syncDate} 싱크 회의록 · 검토 문서 ${team.reviews}개 · PR #28 · 패치 ${team.patches}개`,
-      children: h(Star, { rows: [
-        ["상황", `${history.syncDate} 싱크 때 덱에는 한계, Lesson learned, 역할을 다루는 장이 없었습니다.`],
-        ["과제", "팀원 세 명은 각자 덱을 평가 기준으로 검토하고, 의견과 예상 질문을 보내기로 했습니다."],
-        ["행동", `세 사람은 검토 문서 ${team.reviews}개, 예상 질문 ${team.questions}개, PR 1개, 패치 ${team.patches}개를 보냈습니다. ${P("은/는")} 검토 결과를 하나로 합쳤습니다.`],
-        ["결과", "세 검토 모두 한계 장이 없다고 짚었습니다. 두 검토는 Lesson learned와 역할 장도 없다고 짚었습니다. 덱의 6~8 구간은 이 지적으로 만들었습니다."],
-        ["교훈", "따로 검토하면, 겹치는 지적이 우선순위가 됩니다."],
-      ] }),
-    }),
-    content({
-      section: 7,
-      notes: cue(20, `12월 12일 시연은 지급과 만료를 끝까지 보여주지 못했습니다. 화면이 체인 데이터를 늦게 보여 줬고, AI 도우미가 체결 버튼을 일찍 눌렀습니다. 지금 화면은 거래 확인을 ${reads.pollSecondsAfter}초마다 묻고, 목록을 호출 한 번으로 읽습니다. ${rehearsal.at} 리허설에서 지급과 만료를 끝까지 확인했습니다.`),
-      title: "12월 12일 시연은 지급과 만료를 끝까지 보여주지 못했습니다",
-      source: `${history.syncDate} 싱크 회의록 · 후속 측정 ${FACTS.asOf}`,
-      children: h(Star, { rows: [
-        ["상황", `${history.syncDate} 싱크에서 ${P("은/는")} 팀에 시연을 보였습니다.`],
-        ["과제", "시연은 보험 두 건으로 지급과 만료를 끝까지 보여야 했습니다."],
-        ["행동", `${P("은/는")} 덱 안에서 시연을 돌렸고, AI 도우미가 화면 조작을 도왔습니다.`],
-        ["결과", "화면이 체인 데이터를 늦게 보여 줬습니다. AI 도우미가 체결 버튼을 일찍 눌렀습니다. 그래서 두 결과를 끝까지 보여주지 못했습니다."],
-        ["후속", followUp],
-        ["교훈", "공개망 시연의 속도는 가스가 아니라 화면이 체인을 읽고 기다리는 방식이 정합니다."],
-      ] }),
-    }),
-    content({
-      section: 7,
-      notes: cue(18, "네 사람의 시도에서 교훈을 하나씩 뽑았습니다. 표의 교훈 열을 위에서부터 읽습니다."),
-      title: "네 사람의 시도에서 교훈을 하나씩 뽑았습니다",
+    lesson({
+      notes: "네 사람의 시도에서 교훈을 하나씩 뽑았어요. 교훈 열을 위에서부터 읽어요.",
+      title: "네 사람의 시도에서 교훈을 하나씩 뽑았어요",
       source: "네 사람의 구현 시도 · 검토 문서 · git log",
       children: h(People, {
         head: ["이름", "성공", "실패", "교훈"],
         rows: [
-          [TEAM.presenter, "", "체결 뒤 관측값이 오면 바로 판정해서, 보험 한 건이 발표 안에 끝납니다.", `${history.failedRehearsal} 리허설에서 보험이 입찰 전에 마감됐습니다.`, "컨트랙트의 시간 규칙은 쓰는 흐름에 맞춰 설계해야 합니다."],
-          [TEAM.lead, "", "오라클 지정 문제를 찾아 허용 목록을 만들었습니다.", "작성 환경에서 테스트를 돌리지 못했습니다.", "변경은 실행해 확인해야 병합할 수 있습니다."],
-          [TEAM.test, "", `fuzz 테스트가 망가뜨린 코드 ${tests.mutantsCaught}개를 모두 잡았습니다.`, "덱 화면과 CI 실행은 확인하지 못했습니다.", "확인한 것과 추론한 것을 나눠 적어야 받는 사람이 다시 볼 곳을 압니다."],
-          [TEAM.security, "", `한계 ${team.limits}개를 찾고 중요도를 매겼습니다.`, "재현 테스트 코드를 직접 올리지는 못했습니다.", "같은 동작도 공격자 관점으로 보면 한계가 됩니다."],
-        ],
-      }),
-    }),
-
-    opener({ section: 8, statement: "네 사람은 무엇을 맡았을까요?", detail: "이 구간은 역할, 산출물, 최종 릴리스에 들어간 작업을 봅니다." }),
-    content({
-      section: 8,
-      notes: cue(16, "네 사람은 구현, 개선, 검증, 보안 검토를 나눠 맡았습니다. 근거 열은 저장소와 검토 문서를 가리킵니다."),
-      title: "네 사람은 구현, 개선, 검증, 보안 검토를 나눠 맡았습니다",
-      source: `${release.version}까지의 저장소 기록 · 팀원 검토 문서 ${team.reviews}개 · 집계 ${FACTS.asOf}`,
-      children: h(People, {
-        head: ["이름", "역할", "산출물", "근거"],
-        rows: [
-          [TEAM.presenter, "", "기획 · 구현 · 배포 · 발표", "PRD · 기술 문서, 컨트랙트 2개와 테스트, Mock 서버, 화면, 덱, 자동 배포", `${release.version}까지 저장소 계정 커밋 ${repo.commits}개 (팀원 패치 ${team.patchesMerged}개 · 공동 작성 1개 포함) · 병합 PR ${repo.prs}개`],
-          [TEAM.lead, TEAM.lead === ROLES.lead ? "" : "조장", "컨트랙트 개선 · 질문 대비", `PR #28 (오라클 허용 목록 · NFT당 1건 · v · s 검사, 테스트 ${tests.pr28Added}개), 기준별 덱 리뷰, 예상 질문 ${team.questionsLead}개`, "PR #28 · 공동 작성 커밋"],
-          [TEAM.test, "", "테스트 · 문서", `fuzz 테스트, PR 테스트 CI, README 구성 표, 가스 측정, 예상 질문 ${team.questionsTest}개`, `패치 ${team.patches}개 (${team.patchesMerged}개 병합), 점검 보고서`],
-          [TEAM.security, "", "보안 검토", `한계 ${team.limits}개와 중요도, PR #28 검증, 예상 질문 ${team.questionsSecurity}개`, "검토 문서"],
-        ],
-      }),
-    }),
-    content({
-      section: 8,
-      notes: cue(12, `세 사람의 PR, 패치, 검토는 ${release.version}의 커밋 5개가 됐습니다. 세 검토의 지적은 이 덱의 6~8 구간이 됐습니다.`),
-      title: `세 사람의 PR, 패치, 검토는 ${release.version}의 커밋 5개가 됐습니다`,
-      takeaway: "세 검토의 지적은 이 덱의 6~8 구간이 됐습니다.",
-      source: `git log origin/master · PR #28 · PR #30 · ${release.version} 배포 ${release.date}`,
-      children: h(People, {
-        head: ["이름", "보낸 것", "들어간 곳", "근거"],
-        rows: [
-          [TEAM.lead, TEAM.lead === ROLES.lead ? "" : "조장", "PR #28: 오라클 허용 목록 · NFT당 1건 · v · s 검사", `${release.version} 컨트랙트의 허용 목록`, `공동 작성 커밋 ${commits.allowlist}`],
-          [TEAM.test, "", "패치 4개: PR 테스트 CI · README · fuzz · 덱", "저장소의 CI · README · fuzz 테스트와 덱 2~4 구간 구성", `커밋 ${commits.ci} · ${commits.readme} · ${commits.fuzz}`],
-          [TEAM.security, "", "검토 문서: 한계 5가지와 중요도, PR #28 검증", "덱의 한계 장과 저장소의 재현 테스트", `커밋 ${commits.limits} · ${FACTS.files.limits}`],
+          [TEAM.presenter, "", "체결 뒤 관측값이 오면 바로 판정해서, 보험 한 건이 발표 안에 끝나요.", `${history.failedRehearsal} 리허설에서 보험이 입찰 전에 마감됐어요.`, "컨트랙트의 시간 규칙은 쓰는 흐름에 맞춰 설계해야 해요."],
+          [TEAM.lead, TEAM.lead === ROLES.lead ? "" : "조장", "오라클 지정 문제를 찾아 허용 목록을 만들었어요.", "작성 환경에서 테스트를 돌리지 못했어요.", "변경은 실행해 확인해야 병합할 수 있어요."],
+          [TEAM.test, "", `fuzz 테스트가 망가뜨린 코드 ${tests.mutantsCaught}개를 모두 잡았어요.`, "덱 화면과 CI 실행은 확인하지 못했어요.", "확인한 것과 추론한 것을 나눠 적어야 받는 사람이 다시 볼 곳을 알아요."],
+          [TEAM.security, "", `한계 ${team.limits}개를 찾고 중요도를 매겼어요.`, "재현 테스트 코드를 직접 올리지는 못했어요.", "같은 동작도 공격자 관점으로 보면 한계가 돼요."],
         ],
       }),
     }),
     h(ClosingSlide, {
-      notes: cue(5, "감사합니다."),
+      notes: "감사합니다.",
       title: "감사합니다",
-      items: ["판단은 계약 전에 끝내고, 지급은 코드가 합니다", `지분 ${units}개를 경매해 누구나 투자자가 됩니다`, "가입부터 청구까지 모든 단계가 블록에 남습니다"],
+      items: ["판단은 계약 전에 끝내고, 지급은 코드가 해요", "지분 100개를 경매해서 누구나 투자할 수 있어요", "모든 단계가 블록에 남아요"],
     }),
   ];
 
@@ -1501,7 +1000,6 @@ function currentStatus(uint256 policyId, Policy storage policy) internal view re
     h(Deck, { title: "Trip Insurance", start: Number(query.get("slide") ?? 0), controls: !query.has("bare") }, ...slides),
     { theme: themes.sky.minimal, lang: "ko" },
   );
-  pinQr();
 
   const DECK_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "PageUp", "PageDown"];
   const pageDeck = (key) => {
