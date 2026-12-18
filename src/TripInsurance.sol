@@ -63,6 +63,8 @@ contract TripInsurance {
     uint16 public constant UNITS = 100;
     uint256 public constant MAX_BIDS = 200;
     uint256 public constant FEE_BPS = 200;
+    uint256 internal constant INDEX_BITS = 16;
+    uint256 internal constant INDEX_MASK = (1 << INDEX_BITS) - 1;
 
     BookingNFT public immutable nft;
     address public immutable treasury;
@@ -180,15 +182,19 @@ contract TripInsurance {
         }
 
         Bid[] storage list = bids[policyId];
-        (uint256[] memory order, uint256[] memory prices) = ranked(list);
+        uint256[] memory heap = ranked(list);
+        uint256 size = heap.length;
         uint16 remaining = UNITS;
         uint256 coverage;
-        for (uint256 k; k < order.length && remaining > 0; ++k) {
-            Bid storage bid = list[order[k]];
+        while (size > 0 && remaining > 0) {
+            uint256 top = heap[0];
+            heap[0] = heap[--size];
+            siftDown(heap, 0, size);
+            Bid storage bid = list[INDEX_MASK - (top & INDEX_MASK)];
             uint16 taken = bid.units < remaining ? bid.units : remaining;
             remaining -= taken;
             bid.filled = taken;
-            coverage += uint256(taken) * prices[k];
+            coverage += uint256(taken) * (top >> INDEX_BITS);
         }
 
         uint16 sold = UNITS - remaining;
@@ -350,20 +356,28 @@ contract TripInsurance {
         return deposit;
     }
 
-    function ranked(Bid[] storage list) internal view returns (uint256[] memory order, uint256[] memory prices) {
-        order = new uint256[](list.length);
-        prices = new uint256[](list.length);
-        for (uint256 i; i < list.length; ++i) {
-            uint256 price = list[i].unitCoverage;
-            uint256 j = i;
-            while (j > 0 && prices[j - 1] < price) {
-                order[j] = order[j - 1];
-                prices[j] = prices[j - 1];
-                --j;
-            }
-            order[j] = i;
-            prices[j] = price;
+    function ranked(Bid[] storage list) internal view returns (uint256[] memory heap) {
+        uint256 n = list.length;
+        heap = new uint256[](n);
+        for (uint256 i; i < n; ++i) {
+            heap[i] = (list[i].unitCoverage << INDEX_BITS) | (INDEX_MASK - i);
         }
+        for (uint256 i = n / 2; i > 0; --i) {
+            siftDown(heap, i - 1, n);
+        }
+    }
+
+    function siftDown(uint256[] memory heap, uint256 at, uint256 size) internal pure {
+        uint256 value = heap[at];
+        while (true) {
+            uint256 child = 2 * at + 1;
+            if (child >= size) break;
+            if (child + 1 < size && heap[child + 1] > heap[child]) ++child;
+            if (heap[child] <= value) break;
+            heap[at] = heap[child];
+            at = child;
+        }
+        heap[at] = value;
     }
 
     function recover(bytes32 digest, bytes calldata signature) internal pure returns (address) {

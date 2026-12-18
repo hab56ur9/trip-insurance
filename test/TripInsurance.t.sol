@@ -436,7 +436,7 @@ contract TripInsuranceTest is Test {
         vm.warp(biddingEnd);
         uint256 gasBefore = gasleft();
         insurance.bind(policyId);
-        assertLt(gasBefore - gasleft(), 15_000_000);
+        assertLt(gasBefore - gasleft(), 2_500_000);
         assertEq(insurance.policyOf(policyId).soldUnits, 100);
     }
 
