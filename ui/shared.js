@@ -757,7 +757,7 @@ function carousel(slot, { id, label, slides }) {
   if (car && Date.now() < car.holdUntil) {
     car.pending = { slot, id, label, slides };
     clearTimeout(car.timer);
-    car.timer = setTimeout(() => car.pending && carousel(car.pending.slot, car.pending), car.holdUntil - Date.now() + 50);
+    car.timer = setTimeout(() => carousels.get(id) === car && car.pending && carousel(car.pending.slot, car.pending), car.holdUntil - Date.now() + 50);
     return car;
   }
   if (car) car.pending = null;
@@ -767,6 +767,10 @@ function carousel(slot, { id, label, slides }) {
 }
 
 function buildCarousel(slot, id, label, slides, keys, previous) {
+  if (previous) {
+    clearTimeout(previous.timer);
+    previous.observer.disconnect();
+  }
   const n = slides.length;
   const saved = previous?.currentKey ?? session(`trip.car.${id}`);
   const at = Math.max(0, keys.indexOf(String(saved)));
@@ -809,8 +813,12 @@ function buildCarousel(slot, id, label, slides, keys, previous) {
     hold(400);
     car.mark(Math.min(n - 1, Math.max(0, Math.round(track.scrollLeft / width))));
   }, { passive: true });
+  const release = () => (car.holdUntil = Math.min(car.holdUntil, Date.now() + 300));
   track.addEventListener("pointerdown", () => hold(1500), { passive: true });
   track.addEventListener("touchstart", () => hold(1500), { passive: true });
+  track.addEventListener("pointerup", release, { passive: true });
+  track.addEventListener("pointercancel", release, { passive: true });
+  track.addEventListener("touchend", release, { passive: true });
   car.dots.forEach((d, i) => {
     d.addEventListener("click", () => track.scrollTo({ left: i * track.clientWidth, behavior: "smooth" }));
     d.addEventListener("keydown", (e) => {
@@ -823,7 +831,8 @@ function buildCarousel(slot, id, label, slides, keys, previous) {
       car.dots[next].focus();
     });
   });
-  new ResizeObserver(() => car.place()).observe(track);
+  car.observer = new ResizeObserver(() => car.place());
+  car.observer.observe(track);
   car.mark(at);
   car.place();
   carousels.set(id, car);
@@ -846,6 +855,10 @@ function focusCard(id, key) {
 }
 
 function dropCarousel(id) {
+  const car = carousels.get(id);
+  if (!car) return;
+  clearTimeout(car.timer);
+  car.observer.disconnect();
   carousels.delete(id);
 }
 
