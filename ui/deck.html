@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trip Insurance 발표</title>
+<link rel="icon" href="data:,">
 </head>
 <body>
 <div id="app"></div>
@@ -187,6 +188,9 @@ function statusOf(uint256 policyId) external view returns (Status) {
 
   const query = new URLSearchParams(location.search);
   const SCREENS = location.pathname.endsWith("/deck.html") ? "./" : "./demo/";
+  const SHARED_JS = `${SCREENS}shared.js?v=20261219b`;
+  const PASSED = ["network", "rpc", "platform", "oracle"].filter((name) => query.has(name)).map((name) => `&${name}=${encodeURIComponent(query.get(name))}`).join("");
+
 
   const EVENTS = [
     "event PolicyRequested(uint256 indexed policyId, address indexed insured, uint256 tokenId, uint256 premium, uint256 minCoverage)",
@@ -222,9 +226,13 @@ function statusOf(uint256 policyId) external view returns (Status) {
     document.head.append(el);
   });
   let chain;
-  const connect = () => (chain ||= script("https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js")
-    .then(() => script(`${SCREENS}shared.js`))
-    .then(() => setup()));
+  const connect = () => (chain ||= (typeof ethers === "object" ? Promise.resolve() : script("https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"))
+    .then(() => (typeof setup === "function" ? null : script(SHARED_JS)))
+    .then(() => setup())
+    .catch((err) => {
+      chain = undefined;
+      throw err;
+    }));
 
   let errorFace;
   function errorName(err) {
@@ -306,17 +314,33 @@ function statusOf(uint256 policyId) external view returns (Status) {
     return logs.map((log) => ({ log, event: iface.parseLog(log) })).filter((entry) => entry.event);
   }
 
+  const MERGED_KINDS = new Set(["BidPlaced", "Claimed"]);
+  const ENTRIES_SHOWN = 2;
+  const BIDS_SHOWN = 3;
+
   async function blocksOf(ctx, logs) {
     const numbers = [...new Set(logs.map(({ log }) => log.blockNumber))];
     const blocks = await Promise.all(numbers.map((n) => ctx.provider.getBlock(n)));
-    return blocks.map((block) => ({ block, entries: logs.filter(({ log }) => log.blockNumber === block.number) }));
+    const cards = [];
+    for (const block of blocks) {
+      const entries = logs.filter(({ log }) => log.blockNumber === block.number);
+      const kind = entries.every(({ event }) => event.name === entries[0].event.name) ? entries[0].event.name : "";
+      const last = cards[cards.length - 1];
+      if (last && last.kind === kind && MERGED_KINDS.has(kind)) {
+        last.entries.push(...entries);
+        last.blocks += 1;
+      } else {
+        cards.push({ block, kind, blocks: 1, entries: [...entries] });
+      }
+    }
+    return cards;
   }
 
   function describe({ event }) {
     const a = event.args;
     switch (event.name) {
       case "PolicyRequested": return { label: "가입", who: a.insured, text: `보험료 ${krw(a.premium)} · 최소 보장 ${krw(a.minCoverage)}` };
-      case "BidPlaced": return { label: "입찰", who: a.bidder, text: `${a.units}지분 × ${krw(a.unitCoverage)}` };
+      case "BidPlaced": return { label: "입찰", who: a.bidder, text: `${a.units}지분 · 예치 ${krw(a.unitCoverage * BigInt(a.units))}` };
       case "PolicyBound": return { label: "체결", text: `${a.soldUnits}지분 · 보장 ${krw(a.coverage)}` };
       case "PolicyCancelled": return { label: "유찰", text: "입찰이 없어 환불" };
       case "Settled": return { label: `판정 · ${STATUS[Number(a.status)]}`, text: `관측값 ${a.value} · 수수료 ${krw(a.fee)}` };
@@ -358,6 +382,8 @@ function statusOf(uint256 policyId) external view returns (Status) {
     return logs.filter(({ event }) => event.name === "Claimed" && event.args.holder === holder).reduce((sum, { event }) => sum + event.args.amount, 0n);
   }
 
+  const ranked = (bids) => bids.map((bid, i) => ({ bid, i })).sort((a, b) => (a.bid.unitCoverage === b.bid.unitCoverage ? a.i - b.i : a.bid.unitCoverage > b.bid.unitCoverage ? -1 : 1));
+
   function Result({ found, item, logs, nameOf }) {
     const bound = found.policy.soldUnits > 0;
     return h("div", { style: css.result },
@@ -367,14 +393,15 @@ function statusOf(uint256 policyId) external view returns (Status) {
           ? h("span", { style: css.muted }, "입찰이 없었어요")
           : h("table", { style: css.table },
               h("thead", null, h("tr", null, ["투자자", "입찰", "낙찰", "받은 금액"].map((th) => h("th", { key: th, style: css.cell }, th)))),
-              h("tbody", null, found.bids.map((bid, i) => {
+              h("tbody", null, ranked(found.bids).slice(0, BIDS_SHOWN).map(({ bid, i }) => {
                 const amount = received(logs, bid.bidder);
                 return h("tr", { key: i },
                   h("td", { style: css.cell }, nameOf(bid.bidder)),
-                  h("td", { style: css.cell }, `${bid.units}지분 × ${krw(bid.unitCoverage)}`),
+                  h("td", { style: css.cell }, `${bid.units}지분 · 예치 ${krw(bid.unitCoverage * BigInt(bid.units))}`),
                   h("td", { style: css.cell }, bound ? (bid.filled > 0 ? h(Badge, { tone: "good" }, `${bid.filled}지분`) : h(Badge, { tone: "neutral" }, "탈락")) : "배정 전"),
                   h("td", { style: css.cell }, amount > 0n ? krw(amount) : "—"));
-              })))),
+              }))),
+        found.bids.length > BIDS_SHOWN && h("span", { style: css.muted }, `외 ${found.bids.length - BIDS_SHOWN}건`)),
       h("div", { style: css.panel },
         h("strong", null, "결과"),
         h("div", null, h(Badge, { tone: STATUS_TONE[found.status] }, STATUS[found.status])),
@@ -389,7 +416,7 @@ function statusOf(uint256 policyId) external view returns (Status) {
     summary: { display: "flex", gap: "var(--space-3)", alignItems: "center", flexWrap: "wrap", margin: "var(--space-4) 0 var(--space-3)", color: "var(--color-fg-secondary)" },
     chain: { display: "flex", alignItems: "stretch", gap: "var(--space-2)", overflowX: "auto", paddingBottom: "var(--space-2)" },
     link: { alignSelf: "center", color: "var(--color-fg-muted)" },
-    block: { flex: "0 0 13rem", display: "flex", flexDirection: "column", gap: "var(--space-2)", padding: "var(--space-3)", border: "var(--border-width-default) solid var(--color-border-default)", borderRadius: "var(--radius-card)", background: "var(--color-bg-surface)" },
+    block: { flex: "0 0 15rem", display: "flex", flexDirection: "column", gap: "var(--space-2)", padding: "var(--space-3)", border: "var(--border-width-default) solid var(--color-border-default)", borderRadius: "var(--radius-card)", background: "var(--color-bg-surface)" },
     head: { display: "flex", justifyContent: "space-between", gap: "var(--space-2)", whiteSpace: "nowrap", fontFamily: "var(--font-family-mono)", fontSize: "var(--font-size-caption)", color: "var(--color-fg-muted)" },
     entry: { display: "flex", flexDirection: "column", gap: "var(--space-1)", paddingTop: "var(--space-2)", borderTop: "var(--border-width-default) solid var(--color-border-default)", fontSize: "var(--font-size-label)" },
     mono: { fontFamily: "var(--font-family-mono)", fontSize: "var(--font-size-caption)", color: "var(--color-fg-muted)" },
@@ -401,31 +428,51 @@ function statusOf(uint256 policyId) external view returns (Status) {
     muted: { color: "var(--color-fg-muted)" },
   };
 
-  function Block({ block, entries, explorer, nameOf }) {
+  function summary(kind, entries) {
+    const holders = new Set(entries.map(({ event }) => String(kind === "BidPlaced" ? event.args.bidder : event.args.holder).toLowerCase()));
+    if (kind === "BidPlaced") {
+      const units = entries.reduce((sum, { event }) => sum + Number(event.args.units), 0);
+      const deposit = entries.reduce((sum, { event }) => sum + event.args.unitCoverage * BigInt(event.args.units), 0n);
+      return { label: `입찰 ${entries.length}건`, people: `투자자 ${holders.size}명`, text: `${units}지분 · 예치 ${krw(deposit)}` };
+    }
+    const amount = entries.reduce((sum, { event }) => sum + event.args.amount, 0n);
+    return { label: `청구 ${entries.length}건`, people: `투자자 ${holders.size}명`, text: `합계 ${krw(amount)}` };
+  }
+
+  function Block({ block, blocks, kind, entries, explorer, nameOf }) {
     const tx = entries[0].log.transactionHash;
+    const grouped = entries.length > 1 && MERGED_KINDS.has(kind);
+    const items = grouped
+      ? [{ key: "group", name: kind, ...summary(kind, entries) }]
+      : entries.slice(0, ENTRIES_SHOWN).map((entry) => {
+        const { label, who: actor, text } = describe(entry);
+        return { key: `${entry.log.blockNumber}-${entry.log.index}`, name: entry.event.name, label, people: actor && nameOf(actor), text };
+      });
+    const more = [blocks > 1 && `블록 ${blocks}개`, !grouped && entries.length > ENTRIES_SHOWN && `외 ${entries.length - ENTRIES_SHOWN}건`].filter(Boolean).join(" · ");
     return h("div", { style: css.block },
       h("div", { style: css.head }, h("span", null, `#${block.number.toLocaleString("ko-KR")}`), h("span", null, clock(block.timestamp))),
       explorer
         ? h("a", { style: css.mono, href: `${explorer}/tx/${tx}`, target: "_blank", rel: "noopener" }, `tx ${short(tx)}`)
         : h("span", { style: css.mono }, `tx ${short(tx)}`),
-      entries.map((entry) => {
-        const { label, who: actor, text } = describe(entry);
-        return h("div", { key: entry.log.index, style: css.entry },
-          h("strong", null, label),
-          h("span", { style: css.mono }, entry.event.name),
-          actor && h("span", { style: css.muted }, nameOf(actor)),
-          h("span", null, text));
-      }));
+      items.map(({ key, name, label, people, text }) => h("div", { key, style: css.entry },
+        h("strong", null, label),
+        h("span", { style: css.mono }, name),
+        people && h("span", { style: css.muted }, people),
+        h("span", null, text))),
+      more && h("span", { style: css.muted }, more));
   }
 
   function PolicyHistory() {
     const [ref, active] = useActive();
     const [address, setAddress] = useState(query.get("address") || DEFAULT_ADDRESS);
     const [state, setState] = useState({ phase: "idle" });
+    const running = useRef(false);
     const search = async (e) => {
       e?.preventDefault();
+      if (running.current) return;
       if (!/^0x[0-9a-fA-F]{40}$/.test(address.trim())) return setState({ phase: "error", message: "0x로 시작하는 지갑 주소 40자리를 넣어 주세요" });
-      setState({ phase: "loading" });
+      running.current = true;
+      setState((s) => (!e && s.phase === "done" ? { ...s, busy: true, message: "" } : { phase: "loading" }));
       try {
         const ctx = await connect();
         const found = await latestPolicy(ctx, address.trim());
@@ -435,26 +482,30 @@ function statusOf(uint256 policyId) external view returns (Status) {
         const explorer = ctx.config.local ? "" : "https://sepolia.basescan.org";
         setState({ phase: "done", found, logs, blocks, explorer, nameOf, item: ctx.caseOf(found.policy.subject) });
       } catch (err) {
-        setState({ phase: "error", message: failText(err) });
+        setState((s) => (s.phase === "done" ? { ...s, busy: false, message: failText(err) } : { phase: "error", message: failText(err) }));
+      } finally {
+        running.current = false;
       }
     };
-    useEffect(() => { if (active && state.phase === "idle") search(); }, [active]);
-    const { found, logs, blocks, explorer, item, nameOf } = state;
+    useEffect(() => { if (active) search(); }, [active]);
+    const { found, logs, blocks, explorer, item, nameOf, busy, message } = state;
+    const loading = state.phase === "loading" || Boolean(busy);
     return h("div", { ref, onKeyDown: stop, onPointerDown: stop },
       h("form", { style: css.form, onSubmit: search },
         h("div", { style: { flex: 1 } }, h(TextField, { label: "구매자 지갑 주소", hideLabel: true, value: address, onChange: setAddress, placeholder: DEFAULT_ADDRESS, icon: "search" })),
-        h(Button, { variant: "primary", type: "submit", disabled: state.phase === "loading" }, state.phase === "loading" ? "조회 중…" : "조회")),
+        h(Button, { variant: "primary", type: "submit", disabled: loading }, loading ? "조회 중…" : "조회")),
       state.phase === "error" && h("p", { style: css.empty }, state.message),
       state.phase === "done" && h("div", null,
         h("div", { style: css.summary },
           h("strong", null, `보험 #${found.id} · ${item?.title ?? "보험"}`),
           h(Badge, { tone: STATUS_TONE[found.status] }, STATUS[found.status]),
           h("span", null, `보험료 ${krw(found.policy.premium)}`),
-          found.policy.coverage > 0n && h("span", null, `보장 ${krw(found.policy.coverage)}`)),
+          found.policy.coverage > 0n && h("span", null, `보장 ${krw(found.policy.coverage)}`),
+          message && h("span", { style: css.muted }, message)),
         h("div", { style: css.chain },
-          blocks.flatMap(({ block, entries }, i) => [
+          blocks.flatMap(({ block, blocks: count, kind, entries }, i) => [
             i > 0 && h("span", { key: `link-${block.number}`, style: css.link }, "→"),
-            h(Block, { key: block.number, block, entries, explorer, nameOf }),
+            h(Block, { key: block.number, block, blocks: count, kind, entries, explorer, nameOf }),
           ])),
         h(Result, { found, item, logs, nameOf })));
   }
@@ -549,7 +600,7 @@ function statusOf(uint256 policyId) external view returns (Status) {
     const own = wallet === "presenter" && Boolean(key);
     return h("div", { style: screenCss.root, onKeyDown: stop, onPointerDown: stop },
       h("div", { style: phoneBox(size) },
-        h("iframe", { key: `${version}-${own ? "key" : "temp"}`, src: `${SCREENS}${path}?${own ? "wallet=key" : "wallet=temp&join=off"}`, title, loading: "lazy", style: phoneFrame(size) })),
+        h("iframe", { key: `${version}-${own ? "key" : "temp"}`, src: `${SCREENS}${path}?${own ? "wallet=key" : "wallet=temp&join=off"}${PASSED}`, title, loading: "lazy", style: phoneFrame(size) })),
       h(Button, { variant: "secondary", onClick: () => setVersion((v) => v + 1) }, "새로고침"));
   }
 
@@ -607,7 +658,7 @@ function statusOf(uint256 policyId) external view returns (Status) {
       try { setState({ phase: "done", data: await load() }); }
       catch (err) { setState({ phase: "error", message: failText(err) }); }
     };
-    useEffect(() => { if (active && state.phase === "idle") refresh(); }, [active]);
+    useEffect(() => { if (active) refresh(); }, [active]);
     return { ref, state, message, setMessage, refresh };
   }
 
@@ -663,7 +714,7 @@ function statusOf(uint256 policyId) external view returns (Status) {
       h(BoardBar, { board }, h("span", null, ctx.config.local ? "로컬 체인" : "Base Sepolia")),
       h("div", { style: boardCss.fund },
         h("div", { style: boardCss.column },
-          h(Stat, { label: "보낼 지갑", value: `${waiting.length}개`, note: `필요한 금액 ${krw(amountWei * BigInt(waiting.length))}` }),
+          h(Stat, { label: "보낼 지갑", value: `${waiting.length}개`, note: `필요한 금액 ${krw(waiting.reduce((sum, r) => sum + (amountWei - r.balance), 0n))}` }),
           h(Callout, { tone: "warning", title: "시연 전용 지갑만 쓰세요" }, "키는 저장하지 않고, 슬라이드를 닫으면 지워져요."),
           h(KeyField, { label: "서명 키", value: key, onChange: setKey, hint: wallet ? `보내는 지갑 ${short(wallet.address)}${key ? "" : " · 첫 장의 시연자 지갑"}` : key ? "키 형식이 아니에요" : "" }),
           h(TextField, { label: "지갑마다 보낼 금액 (원)", inputMode: "numeric", value: amount, onChange: setAmount, hint: ethHint(amount) }),
@@ -824,11 +875,11 @@ function statusOf(uint256 policyId) external view returns (Status) {
 
   const qrMask = "url(demo-qr.svg) center / contain no-repeat";
   const qrCss = { width: "100%", aspectRatio: "1 / 1", background: "var(--color-fg-default)", mask: qrMask, WebkitMask: qrMask };
-  const pinnedQrCss = { position: "fixed", top: "1rem", right: "1rem", zIndex: "20", width: "7rem", padding: "0.5rem", borderRadius: "0.75rem", background: "#fff", boxShadow: "0 2px 12px rgba(0, 0, 0, 0.15)", display: "flex", flexDirection: "column", alignItems: "center", gap: "0.25rem", color: "#444", fontSize: "0.8rem", fontWeight: "600", pointerEvents: "none" };
+  const pinnedQrCss = { position: "absolute", top: "16px", right: "16px", zIndex: "20", width: "112px", padding: "8px", borderRadius: "12px", background: "#fff", boxShadow: "0 2px 12px rgba(0, 0, 0, 0.15)", display: "flex", flexDirection: "column", alignItems: "center", gap: "4px", color: "#444", fontSize: "13px", fontWeight: "600", pointerEvents: "none" };
   const pinnedQrImageCss = { ...qrCss, background: "#111" };
 
   function pinQr() {
-    const deck = document.querySelector("#app .deck");
+    const deck = document.querySelector("#app .deck-viewport");
     if (!deck) return requestAnimationFrame(pinQr);
     const box = Object.assign(document.createElement("div"), { className: "pinned-qr" });
     const image = Object.assign(document.createElement("div"), { role: "img" });
@@ -1092,11 +1143,11 @@ function statusOf(uint256 policyId) external view returns (Status) {
   const personCss = {
     grid: { display: "grid", gridTemplateColumns: "9rem repeat(3, minmax(0, 1fr))", margin: 0, borderTop: "var(--border-width-strong) solid var(--color-border-default)" },
     head: { padding: "var(--space-3) var(--space-4)", fontSize: "var(--font-size-label)", fontWeight: 600, color: "var(--color-fg-muted)", borderBottom: "var(--border-width-default) solid var(--color-border-default)" },
-    name: { padding: "var(--space-4)", fontSize: "var(--font-size-title)", fontWeight: 700, borderBottom: "var(--border-width-default) solid var(--color-border-default)" },
+    name: { padding: "var(--space-4)", fontSize: "var(--font-size-title)", fontWeight: 700, whiteSpace: "nowrap", borderBottom: "var(--border-width-default) solid var(--color-border-default)" },
     cell: { padding: "var(--space-4)", fontSize: "1.375rem", lineHeight: 1.45, borderBottom: "var(--border-width-default) solid var(--color-border-default)" },
     sub: { display: "block", marginTop: "var(--space-1)", fontSize: "var(--font-size-label)", fontWeight: 400, color: "var(--color-fg-muted)" },
   };
-  const People = ({ head, rows }) => h("div", { style: { ...personCss.grid, gridTemplateColumns: `9rem repeat(${head.length - 1}, minmax(0, 1fr))` } },
+  const People = ({ head, rows }) => h("div", { style: { ...personCss.grid, gridTemplateColumns: `minmax(9rem, max-content) repeat(${head.length - 1}, minmax(0, 1fr))` } },
     head.map((label) => h("div", { key: label, style: personCss.head }, label)),
     rows.flatMap(([name, sub, ...cells]) => [
       h("div", { key: `${name}-${sub}-name`, style: personCss.name }, name, sub && h("span", { style: personCss.sub }, sub)),
