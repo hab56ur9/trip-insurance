@@ -645,7 +645,20 @@
   const qrCss = { width: "100%", aspectRatio: "1 / 1", background: "var(--color-fg-default)", mask: qrMask, WebkitMask: qrMask };
   const PARTICIPANT_SHEET = "https://docs.google.com/spreadsheets/d/17uoShUF5rRjHvShJJJp6oFv6TBxh5q4lAwvHbxQBVp4/edit";
   const sheetLinkCss = { color: "var(--color-fg-muted)", fontSize: "var(--font-size-label)", textDecoration: "underline" };
-  const cornerQrCss = { position: "absolute", top: "var(--space-8)", right: "var(--space-8)", width: "9rem", display: "flex", flexDirection: "column", alignItems: "center", gap: "var(--space-1)", color: "var(--color-fg-muted)", fontSize: "var(--font-size-label)" };
+  const pinnedQrCss = { position: "fixed", top: "1rem", right: "1rem", zIndex: "20", width: "7rem", padding: "0.5rem", borderRadius: "0.75rem", background: "#fff", boxShadow: "0 2px 12px rgba(0, 0, 0, 0.15)", display: "flex", flexDirection: "column", alignItems: "center", gap: "0.25rem", color: "#444", fontSize: "0.8rem", fontWeight: "600", pointerEvents: "none" };
+  const pinnedQrImageCss = { ...qrCss, background: "#111" };
+
+  function pinQr() {
+    const deck = document.querySelector("#app .deck");
+    if (!deck) return requestAnimationFrame(pinQr);
+    const box = Object.assign(document.createElement("div"), { className: "pinned-qr" });
+    const image = Object.assign(document.createElement("div"), { role: "img" });
+    image.setAttribute("aria-label", "시연 참여 QR");
+    Object.assign(box.style, pinnedQrCss);
+    Object.assign(image.style, pinnedQrImageCss);
+    box.append(image, "참여해 보기");
+    deck.append(box);
+  }
 
   const diagramSlide = (title, takeaway, diagram, points, notes) =>
     h(SplitSlide, { title, takeaway, ratio: "3:2", left: diagram, right: h(Bullets, { items: points }), notes });
@@ -701,22 +714,9 @@
             ["낙찰 확인", "보장금액이 높은 입찰부터 지분을 받아요."],
             ["출금", "보험이 만료되면 보험료 몫을 출금해요."],
           ] }))),
-      h(SplitSlide, {
-        title: "시연 참여",
-        takeaway: "QR로 들어와서 직접 투자자가 되어 보세요.",
-        notes: "참여자가 이름을 입력하는 동안, 다음 슬라이드에서 ETH를 보내요.",
-        ratio: "3:2",
-        left: h(Steps, { items: [
-          { title: "참여", body: "QR을 찍고 이름을 입력하면 휴대폰에 지갑이 생겨요." },
-          { title: "입찰", body: "보험이 올라오면 지분 수와 지분당 보장금액을 정해 입찰해요." },
-          { title: "출금", body: "판정이 나면 받을 금액을 출금해요." },
-        ] }),
-        right: h(Figure, { caption: "hab56ur9.github.io/trip-insurance/demo" }, h("div", { role: "img", "aria-label": "시연 참여 QR", style: qrCss })),
-      }),
-      h(Slide, { notes: "참여자 목록이 모이면 한 번에 ETH를 보내요." },
-        h("div", { style: cornerQrCss }, h("div", { role: "img", "aria-label": "시연 참여 QR", style: qrCss }), "아직 못 들어왔다면"),
-        h(SlideHeader, { title: "참여자에게 ETH 보내기" }),
-        h(Takeaway, null, "발표자 지갑에서 참여자 지갑으로 입찰에 쓸 ETH를 보내요."),
+      h(Slide, { notes: "시연자의 투자자 지갑에 입찰용 테스트 ETH를 보내요. 그때까지 QR로 들어온 참여자가 있으면 같이 보내요." },
+        h(SlideHeader, { title: "테스트 ETH 보내기" }),
+        h(Takeaway, null, "시연자가 입찰에 쓸 테스트 ETH를 보내요. 지금 참여 중인 분도 함께 받아요."),
         h(FundBoard),
       ),
       h(Slide, { notes: "왼쪽 구매자 화면에서 보험을 들어요. 입찰이 끝나면 오른쪽 이벤트 발생기에 오라클 키를 넣고 사건마다 O 또는 X를 눌러요. 판정 기간이 열리면 덱이 서명해서 보내요." },
@@ -744,6 +744,7 @@
     ),
     { theme: themes.sky.minimal, lang: "ko" },
   );
+  pinQr();
 </script>
 </body>
 </html>
