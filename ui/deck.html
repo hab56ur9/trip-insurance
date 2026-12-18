@@ -9,7 +9,7 @@
 <body>
 <div id="app"></div>
 <script type="module">
-  import { render, h, themes, Deck, Slide, SlideHeader, Takeaway, TitleSlide, StatementSlide, ClosingSlide, Steps, Diagram, CodeBlock, DataTable, Stat, Button, TextField, Badge, Callout, useState, useEffect, useRef, useMemo } from "https://hab56ur9.github.io/ui/dist/ui.js";
+  import { render, h, themes, Deck, Slide, SlideHeader, Takeaway, TitleSlide, StatementSlide, ClosingSlide, Diagram, CodeBlock, DataTable, Stat, Button, TextField, Badge, Callout, useState, useEffect, useRef, useMemo } from "https://hab56ur9.github.io/ui/dist/ui.js";
 
   const FACTS = {
     asOf: "2026-12-19",
@@ -24,7 +24,6 @@
       curve: [[1, 113589], [10, 219691], [30, 630639], [60, 1700072], [100, 3951711], [200, 13253381]],
     },
     rules: { units: 100, maxBids: 200, feePct: 2 },
-    profiles: [["local", "1분", "5분"], ["demo (Base Sepolia)", "5분", "30분"], ["기본", "1시간", "72시간"]],
     stack: { solidity: "0.8.20", ethers: "6" },
     reads: { firstLoadCalls: 71, firstLoadSeconds: 3.7, callsAfter: 1, secondsAfter: 0.2, pollSeconds: 4, pollSecondsAfter: 1, confirmSeconds: 4.1, confirmAfter: "1.04~1.07" },
     rehearsal: { at: "12월 19일 03:09" },
@@ -32,8 +31,9 @@
     team: { reviews: 3, questions: 43, questionsLead: 21, questionsTest: 15, questionsSecurity: 7, patches: 4, patchesMerged: 3, limits: 5, limitsHigh: 2 },
     repo: { commits: 45, prs: 14 },
     limits: { booking: "2 ETH", coverage: "50 ETH", higherBid: 5 },
-    files: { limits: "test/Limits.t.sol", fuzz: "test/TripInsuranceFuzz.t.sol", ci: ".github/workflows/test.yml" },
-    commits: { allowlist: "90492da" },
+    files: { limits: "test/Limits.t.sol", fuzz: "test/TripInsuranceFuzz.t.sol" },
+    commits: { allowlist: "90492da", ci: "16870c0", readme: "60b6039", fuzz: "4128e48", limits: "ba838f1" },
+    release: { version: "v0.9.0", date: "2026-12-19" },
   };
 
   const CODE = {
@@ -980,15 +980,6 @@ function currentStatus(uint256 policyId, Policy storage policy) internal view re
         h("span", { style: layerCss.path }, path),
         files.map((file) => h("span", { key: file, style: layerCss.file }, file)))))));
 
-  const RELEASE = [
-    { title: "PR 테스트", body: "PR마다 forge test" },
-    { title: "릴리스 머지", body: "release-please" },
-    { title: "테스트", body: "forge test" },
-    { title: "배포", body: "Deploy.s.sol" },
-    { title: "주소 반영", body: "ui/networks PR" },
-    { title: "화면 배포", body: "GitHub Pages" },
-  ];
-
   const AUCTION = [
     ["A", "60개 × 12,000원", "60개 낙찰"],
     ["B", "50개 × 11,000원", "40개 낙찰, 10개 몫 환불"],
@@ -1078,7 +1069,7 @@ function currentStatus(uint256 policyId, Policy storage policy) internal view re
   const L = (pair) => who("lead", pair);
   const S = (pair) => who("security", pair);
   const T = (pair) => who("test", pair);
-  const { tests, gas, reads, rehearsal, history, team, repo, commits } = FACTS;
+  const { tests, gas, reads, rehearsal, history, team, repo, commits, release } = FACTS;
   const { units, maxBids, feePct } = FACTS.rules;
 
   const followUp = [
@@ -1203,32 +1194,16 @@ function currentStatus(uint256 policyId, Policy storage policy) internal view re
           h("div", { className: "metric" }, h(Stat, { label: "배정을 힙 정렬로 바꾼 뒤", value: `${tenThousand(gas.bind200After)}만`, note: `테스트가 ${tenThousand(gas.bindLimit)}만 가스 미만을 확인합니다` })))),
     }),
 
-    opener({ section: 3, statement: "컨트랙트와 배포, 활용 코드를 어떻게 나눴을까요?", detail: "이 구간은 저장소 구성과 배포 흐름을 봅니다." }),
+    opener({ section: 3, statement: "컨트랙트와 배포, 활용 코드를 어떻게 나눴을까요?", detail: "이 구간은 저장소 구성을 봅니다." }),
     content({
       section: 3,
       notes: cue(16, "저장소는 구현, 배포, 활용, 검증 코드를 폴더로 나눕니다. 화면과 Mock 서버는 컨트랙트를 부르기만 합니다. Mock 서버는 실제 예약 발급사와 오라클을 대신합니다."),
       title: "저장소는 구현, 배포, 활용, 검증 코드를 폴더로 나눕니다",
       takeaway: "화면과 Mock 서버는 컨트랙트를 부르기만 합니다.",
-      source: `기술 문서 '구성' · README 구성 표: ${TEAM.test}`,
+      source: `기술 문서 '구성' · README 구성 표와 PR 테스트 CI: ${TEAM.test}`,
       children: [
         h(Layers, { key: "layers" }),
         h("p", { key: "mock", style: layoutCss.note }, "Mock 서버는 실제 예약 발급사와 오라클을 대신합니다. 실제 서비스로 바꿔도 컨트랙트는 그대로 씁니다."),
-      ],
-    }),
-    content({
-      section: 3,
-      notes: cue(14, "같은 배포 스크립트가 로컬 체인과 Base Sepolia에 배포합니다. 릴리스를 머지하면 CI가 바뀐 컨트랙트를 테스트하고 Base Sepolia에 배포합니다."),
-      title: "같은 배포 스크립트가 로컬 체인과 Base Sepolia에 배포합니다",
-      takeaway: "릴리스를 머지하면 CI가 바뀐 컨트랙트를 테스트하고 Base Sepolia에 배포합니다.",
-      source: `.github/workflows/release.yml · script/Deploy.s.sol · PR 테스트 CI (${FACTS.files.ci}): ${TEAM.test}`,
-      children: [
-        h(Steps, { key: "steps", items: RELEASE }),
-        h(Table, {
-          key: "profiles",
-          columns: ["배포 프로필", "입찰 마감부터 여행 시작까지 최소 간격", "판정 기간"],
-          widths: ["34%", "40%", "26%"],
-          rows: FACTS.profiles,
-        }),
       ],
     }),
 
@@ -1484,7 +1459,7 @@ function currentStatus(uint256 policyId, Policy storage policy) internal view re
       }),
     }),
 
-    opener({ section: 8, statement: "네 사람은 무엇을 맡았을까요?", detail: "이 구간은 역할, 산출물, 근거를 봅니다." }),
+    opener({ section: 8, statement: "네 사람은 무엇을 맡았을까요?", detail: "이 구간은 역할, 산출물, 최종 릴리스에 들어간 작업을 봅니다." }),
     content({
       section: 8,
       notes: cue(16, "네 사람은 구현, 개선, 검증, 보안 검토를 나눠 맡았습니다. 근거 열은 저장소와 검토 문서를 가리킵니다."),
@@ -1497,6 +1472,21 @@ function currentStatus(uint256 policyId, Policy storage policy) internal view re
           [TEAM.lead, TEAM.lead === ROLES.lead ? "" : "조장", "컨트랙트 개선 · 질문 대비", `PR #28 (오라클 허용 목록 · NFT당 1건 · v · s 검사, 테스트 ${tests.pr28Added}개), 기준별 덱 리뷰, 예상 질문 ${team.questionsLead}개`, "PR #28 · 공동 작성 커밋"],
           [TEAM.test, "", "테스트 · 문서", `fuzz 테스트, PR 테스트 CI, README 구성 표, 가스 측정, 예상 질문 ${team.questionsTest}개`, `패치 ${team.patches}개 (${team.patchesMerged}개 병합), 점검 보고서`],
           [TEAM.security, "", "보안 검토", `한계 ${team.limits}개와 중요도, PR #28 검증, 예상 질문 ${team.questionsSecurity}개`, "검토 문서"],
+        ],
+      }),
+    }),
+    content({
+      section: 8,
+      notes: cue(12, `세 사람의 PR, 패치, 검토는 ${release.version}의 커밋 5개가 됐습니다. 세 검토의 공통 지적은 이 덱의 6~8 구간이 됐습니다.`),
+      title: `세 사람의 PR, 패치, 검토는 ${release.version}의 커밋 5개가 됐습니다`,
+      takeaway: "세 검토의 공통 지적은 이 덱의 6~8 구간이 됐습니다.",
+      source: `git log origin/master · PR #28 · PR #30 · ${release.version} 배포 ${release.date}`,
+      children: h(People, {
+        head: ["이름", "보낸 것", "들어간 곳", "근거"],
+        rows: [
+          [TEAM.lead, TEAM.lead === ROLES.lead ? "" : "조장", "PR #28: 오라클 허용 목록 · NFT당 1건 · v · s 검사", `${release.version} 컨트랙트의 허용 목록`, `공동 작성 커밋 ${commits.allowlist}`],
+          [TEAM.test, "", "패치 4개: PR 테스트 CI · README · fuzz · 덱", "저장소의 CI · README · fuzz 테스트와 덱 2~4 구간 구성", `커밋 ${commits.ci} · ${commits.readme} · ${commits.fuzz}`],
+          [TEAM.security, "", "검토 문서: 한계 5가지와 중요도, PR #28 검증", "덱의 한계 장과 저장소의 재현 테스트", `커밋 ${commits.limits} · ${FACTS.files.limits}`],
         ],
       }),
     }),
