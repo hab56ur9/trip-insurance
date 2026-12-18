@@ -6,9 +6,25 @@
 
 스택을 켜고 화면 세 장을 연다. 블록은 1초마다 하나씩 쌓이므로 트랜잭션마다 1초 안팎을 기다린다.
 
+이 스택은 공개망 시연이 막힐 때 쓰는 대체 스택이다. 대체 스택은 `~/Developer/trip-insurance` 체크아웃을 최신 master로 맞춘 뒤 켠다. 그 master는 v0.9.0 배포 커밋 dcb18fd를 포함해야 한다. 지금 화면은 v0.9.0 컨트랙트의 조회 함수로 보험 목록을 읽는다. 예전 스택의 컨트랙트에는 이 조회 함수가 없다.
+
+스택은 포트 네 개를 쓴다.
+
+```text
+8545   로컬 체인 (anvil, 1초 블록)
+8787   Mock 발급사 서버
+8788   Mock 오라클 서버 (노트북 안에서만 열린다)
+8099   정적 서버 (레포 루트)
+```
+
+local-up.sh는 8545에 떠 있는 체인을 그대로 쓰고, 8787이나 8788이 쓰이고 있으면 멈춘다. 그래서 예전 스택이 네 포트를 쓰고 있으면 먼저 끈다.
+
 ```bash
-LAN=1 ./script/local-up.sh                     # 폰 참여가 있으면 LAN=1, 발표 동안만 켠다
-python3 -m http.server 8099 --bind 0.0.0.0     # 레포 루트에서
+cd ~/Developer/trip-insurance
+git switch master && git pull --ff-only                                          # 최신 master
+lsof -t -iTCP:8545 -iTCP:8787 -iTCP:8788 -iTCP:8099 -sTCP:LISTEN | xargs kill   # 예전 스택과 정적 서버를 끈다
+LAN=1 ./script/local-up.sh                                                       # 폰 참여가 있으면 LAN=1, 발표 동안만 켠다
+python3 -m http.server 8099 --bind 0.0.0.0                                       # 같은 체크아웃의 레포 루트에서
 ```
 
 ```text
