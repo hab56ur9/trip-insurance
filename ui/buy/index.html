@@ -2,243 +2,390 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>내 여행 보험</title>
-<link rel="stylesheet" href="../app.css?v=20261218n">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="../app.css?v=20261219a">
 <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
-<script src="../shared.js?v=20261218n"></script>
+<script src="../shared.js?v=20261219a"></script>
 </head>
-<body>
+<body data-role="buyer">
 <main>
-  <div class="top">
-    <div class="row" style="gap: 4px;"><button class="back" id="back" hidden aria-label="뒤로">‹</button><h1 id="heading">내 여행 보험</h1></div>
-    <div class="row" style="gap: 6px;">
-    <span class="pill"><span class="dot" id="dot"></span>
-      <select id="walletMode" aria-label="지갑">
+  <header class="top">
+    <button class="back" id="back" type="button" hidden aria-label="뒤로" data-icon="back"></button>
+    <h1 id="heading" tabindex="-1">내 여행 보험</h1>
+    <div class="top-act">
+      <button class="wallet" id="walletChip" type="button" aria-haspopup="dialog"><span class="dot" id="dot"></span><span id="walletLabel">지갑</span><i data-icon="down"></i></button>
+      <button class="swap" id="swap" type="button" data-href="../" data-icon="swap">투자</button>
+      <select id="walletMode" hidden aria-hidden="true" tabindex="-1">
         <option value="4">구매자 #4</option>
         <option value="temp">내 임시 지갑</option>
         <option value="key">키로 접속</option>
       </select>
-    </span>
-    <a class="swap" id="nav" href="../" aria-label="투자 화면으로 전환"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4 3 8l4 4"/><path d="M3 8h14"/><path d="m17 20 4-4-4-4"/><path d="M21 16H7"/></svg>투자</a>
     </div>
-  </div>
+  </header>
 
-  <section data-view="home" class="split">
-    <div class="hero" id="intro">
-      <span class="tag">여행 보험</span>
-      <div class="big">일정이 틀어지면 <em>보장금</em>을 받아요</div>
-      <ol class="howto" id="howto">
-        <li>예약 앱에서 내 예약을 불러와요</li>
-        <li>보장 조건과 보험료를 정해 가입해요</li>
-        <li>일정이 틀어지면 보장금을 출금해요</li>
-      </ol>
-      <div class="sub" id="creditLine" hidden>받을 수 있는 금액 <b id="credits"></b></div>
+  <section data-view="home" class="home">
+    <div class="view-body">
+      <div class="hd">
+        <span class="tag">여행 보험</span>
+        <h2 class="big">일정이 틀어지면 <em>보장금</em>을 받아요</h2>
+        <ol class="howto" id="howto" hidden>
+          <li>예약 앱에서 내 예약을 불러와요</li>
+          <li>보장 조건과 보험료를 정해 가입해요</li>
+          <li>일정이 틀어지면 보장금을 출금해요</li>
+        </ol>
+        <p class="meta" id="creditLine" hidden>받을 수 있는 금액 <b id="credits"></b></p>
+        <p class="meta gas" id="gasLine" hidden>가스비가 부족해요 <button class="btn sm" id="faucetBtn" type="button">받기</button></p>
+      </div>
+      <div class="slot" id="trips"></div>
     </div>
-    <div class="card" id="gas" hidden><div class="row"><span><span class="title">가스비가 부족해요</span><div class="meta">테스트 ETH를 한 번 받을 수 있어요.</div></span><button class="btn sm" id="gasBtn">받기</button></div></div>
-    <div class="bottom">
-    <div class="section">
-      <h2>내 여행</h2>
-      <div id="trips"><div class="empty">불러오는 중…</div></div>
-    </div>
-    </div>
-    <div class="cta"><div class="inner"><button class="btn ghost" id="withdrawBtn" hidden>출금하기</button><button class="btn" id="pickBtn">보험 들기</button></div></div>
+    <div class="cta"><div class="inner"><button class="btn" id="pickBtn" type="button">보험 들기</button><button class="btn" id="withdrawBtn" type="button" hidden>출금하기</button></div></div>
   </section>
 
   <section data-view="pick" hidden>
-    <div class="section">
-      <h2>내 예약</h2>
-      <div id="bookings"><div class="empty">불러오는 중…</div></div>
+    <div class="view-body">
+      <div class="list">
+        <h2>내 예약</h2>
+        <div id="bookings"></div>
+      </div>
     </div>
-    <div class="cta"><div class="inner"><button class="btn" id="importBtn">내 예약 불러오기</button></div></div>
+    <div class="cta"><div class="inner"><button class="btn" id="importBtn" type="button">내 예약 불러오기</button></div></div>
   </section>
 
   <section data-view="join" hidden>
-    <div class="hero">
-      <span class="tag" id="joinBooking"></span>
-      <div class="big">틀어지면 <em id="joinCoverage"></em></div>
-      <div class="sub">보험료 <b id="joinPremium"></b></div>
-      <div class="sub" id="joinCondition"></div>
+    <div class="view-body">
+      <div class="hd">
+        <span class="tag" id="joinTag"></span>
+        <h2 class="big">틀어지면 <em id="joinCoverage"></em></h2>
+        <p class="meta">투자자가 다 모이면 받는 금액이에요</p>
+        <p class="meta" id="joinCondition"></p>
+      </div>
+      <div class="rows">
+        <button class="vrow" type="button" data-adjust="premium"><span class="k">보험료</span><span class="v"><span id="vPremium"></span><small class="eth" id="vPremiumEth"></small></span><i data-icon="next"></i></button>
+        <button class="vrow" type="button" data-adjust="coverage"><span class="k">최소 보장금액</span><span class="v" id="vCoverage"></span><i data-icon="next"></i></button>
+        <button class="vrow" type="button" data-adjust="minutes"><span class="k">모집 시간</span><span class="v" id="vMinutes"></span><i data-icon="next"></i></button>
+      </div>
+      <p class="form-err" id="joinErr" role="alert"></p>
     </div>
-    <div class="order">
-      <div class="order-row">
-        <span class="k">최소 보장금액</span>
-        <span class="stepper"><button type="button" data-step="minCoverage:-100" aria-label="100원 내리기">−</button><input id="minCoverage" inputmode="numeric" aria-label="최소 보장금액"><span class="unit">원</span><button type="button" data-step="minCoverage:100" aria-label="100원 올리기">+</button></span>
-      </div>
-      <div class="order-row">
-        <span class="k">보험료</span>
-        <span class="stepper"><button type="button" data-step="premium:-10" aria-label="10원 내리기">−</button><input id="premium" inputmode="numeric" aria-label="보험료"><span class="unit">원</span><button type="button" data-step="premium:10" aria-label="10원 올리기">+</button></span>
-      </div>
-      <div class="order-row">
-        <span class="k">모집 시간<small id="minutesHint"></small></span>
-        <span class="stepper"><button type="button" data-step="minutes:-1" aria-label="1분 줄이기">−</button><input id="minutes" inputmode="numeric" aria-label="모집 시간"><span class="unit">분</span><button type="button" data-step="minutes:1" aria-label="1분 늘리기">+</button></span>
-      </div>
-    </div>
-    <div class="cta"><div class="inner"><button class="btn" id="doJoin">가입하기</button></div></div>
+    <div class="cta"><div class="inner"><button class="btn" id="doJoin" type="button">가입하기</button></div></div>
   </section>
 </main>
-
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
 (async () => {
-  const ctx = await setup();
+  nav.init({ home: "내 여행 보험", pick: "보험 들기", join: "보험 가입" });
+  $("trips").innerHTML = SKELETON.card;
+  $("bookings").innerHTML = SKELETON.rows;
+
+  let ctx;
+  try {
+    ctx = await setup();
+  } catch (e) {
+    console.error(e);
+    $("trips").innerHTML = errorBlock();
+    $("pickBtn").disabled = true;
+    return;
+  }
+  mountHome(ctx);
+  KEY_CHECKS.issuer = async (wallet) => (wallet.address === (await ctx.nft.issuer()) ? "" : "예약 NFT의 발급사 키가 아니에요");
+
+  const reserve = gasReserve(ctx.config);
+  const S = { ready: false, now: 0, credits: 0n, balance: 0n, bookings: [], policies: [] };
   let joining = null;
+  let importing = false;
 
-  const show = createViews({ home: "내 여행 보험", pick: "보험 들기", join: "보험 가입" });
-  const back = () => history.back();
-
-  const myBookings = () => ctx.bookingsOf(ctx.address);
-
-  function joinSheet(entry, now) {
-    const item = ctx.caseOf(entry.booking.subject);
-    joining = entry;
-    $("joinBooking").textContent = item?.title || "보험";
-    $("joinCondition").textContent = conditionText(item);
-    $("premium").value = won(weiToKrw(ethers.parseEther(item?.premiumEth || "0.00003")));
-    $("minCoverage").value = won(weiToKrw(ethers.parseEther(item?.minCoverageEth || "0.0006")));
-    showPremiumEth();
-    const maxMinutes = Math.floor((Number(entry.booking.start) - now - ctx.config.minGap - 30) / 60);
-    $("minutes").value = Math.max(1, maxMinutes);
-    $("minutesHint").textContent = `출발 전 최대 ${maxMinutes}분`;
-    joining.maxMinutes = maxMinutes;
-    show("join");
-  }
-
-  const digits = (v) => Number(String(v).replace(/[^0-9]/g, "")) || 0;
-  const wonOf = (value) => `${won(digits(value))}원`;
-  function showPremiumEth() {
-    $("joinCoverage").textContent = `${wonOf($("minCoverage").value)}~`;
-    $("joinPremium").textContent = wonOf($("premium").value);
-  }
-  $("premium").oninput = showPremiumEth;
-  $("minCoverage").oninput = showPremiumEth;
-  document.querySelectorAll("[data-step]").forEach((el) => (el.onclick = () => {
-    const [field, delta] = el.dataset.step.split(":");
-    let next = Math.max(field === "minutes" ? 1 : 0, digits($(field).value) + Number(delta));
-    if (field === "minutes") next = Math.min(joining?.maxMinutes || next, next);
-    $(field).value = field === "minutes" ? String(next) : won(next);
-    showPremiumEth();
-  }));
-
-  $("doJoin").onclick = async () => {
-    const item = ctx.caseOf(joining.booking.subject);
-    const biddingEnd = (await ctx.now()) + digits($("minutes").value) * 60;
-    const condition = { oracle: ctx.config.oracle, kind: item.kindId, comparison: 0, threshold: item.threshold };
-    $("doJoin").disabled = true;
-    const ok = await ctx.send("보험 가입", () =>
-      ctx.write.requestPolicy(joining.tokenId, condition, krwToWei($("minCoverage").value), biddingEnd, { value: krwToWei($("premium").value) })
-    );
-    $("doJoin").disabled = false;
-    if (ok) { history.go(-2); ctx.refresh(); }
+  const openGap = () => Number(ctx.config.minGap) + 60;
+  const mine = () => S.policies.filter((p) => p.policy.insured === ctx.address).sort((a, b) => b.id - a.id);
+  const bookable = () => {
+    const insured = new Set(mine().map((p) => Number(p.policy.tokenId)));
+    return S.bookings.filter((b) => !insured.has(b.tokenId) && ctx.caseOf(b.booking.subject) && Number(b.booking.start) - S.now > openGap()).reverse();
   };
 
   function outcome(p) {
     if (p.stored >= 2) return { sold: Number(p.policy.soldUnits), coverage: p.policy.coverage };
     const filled = allocation(p.bids);
-    return {
-      sold: filled.reduce((a, b) => a + b, 0),
-      coverage: filled.reduce((a, f, i) => a + BigInt(f) * p.bids[i].unitCoverage, 0n),
-    };
+    return { sold: filled.reduce((a, b) => a + b, 0), coverage: filled.reduce((a, f, i) => a + BigInt(f) * p.bids[i].unitCoverage, 0n) };
   }
 
-  function closeButton(p) {
-    if (p.status !== 1 || p.bids.length === 0) return "";
-    return `<button class="btn sm" data-close="${p.id}">지금 체결하기</button>`;
-  }
-
-  function refundButton(p) {
-    const refund = p.status === 3 || p.status === 6 || (p.status === 2 && outcome(p).sold < 100);
-    if (!refund) return "";
-    if (p.stored === 1) return `<button class="btn sm" data-bind="${p.id}">보험료 돌려받기</button>`;
-    if (p.stored === 2 && p.status === 6) return `<button class="btn sm" data-void="${p.id}">보험료 돌려받기</button>`;
-    return "";
-  }
-
-  function missionSteps(p) {
+  function steps(p, sold, coverage) {
     const s = p.status;
-    const coverage = s >= 2 && s !== 3 ? outcome(p).coverage : p.policy.minCoverage;
-    const step = missionStep;
-    const second = s === 1
-      ? step("on", 2, "투자자를 모으고 있어요", `${krw(coverage)}~`)
-      : s === 3 ? step("fail", 2, "투자자가 없어 보험료를 돌려받아요", "")
-      : step("done", 2, "보장금이 정해졌어요", krw(coverage));
-    const third = s === 4 ? step("done", 3, "보장금을 받았어요", krw(coverage))
-      : s === 5 ? step("done", 3, "일정이 무사히 끝났어요", "")
-      : s === 6 ? step("fail", 3, "판정이 없어 보험료를 돌려받아요", "")
-      : s === 2 ? step("on", 3, "일정이 틀어지면 보장금을 받아요", krw(coverage))
-      : step("lock", 3, "일정이 틀어지면 보장금을 받아요", krw(coverage));
-    return `<div class="ms-list">${step("done", 1, "보험료를 냈어요", krw(p.policy.premium))}${second}${third}</div>`;
+    const first = missionStep("done", 1, "보험료를 냈어요", krw(p.policy.premium));
+    if (s === 1) return first + missionStep("on", 2, "투자자를 모으고 있어요", `${sold}/100개`) + missionStep("lock", 3, "틀어지면 보장금을 받아요", p.bids.length ? krw(coverage) : "—");
+    if (s === 3) return first + missionStep("fail", 2, "투자자가 없어 보험료를 돌려받아요");
+    const second = missionStep("done", 2, "보장금이 정해졌어요", krw(coverage));
+    if (s === 2) return first + second + missionStep("on", 3, "틀어지면 보장금을 받아요", krw(coverage));
+    if (s === 4) return first + second + missionStep("done", 3, "보장금을 받았어요", krw(coverage));
+    if (s === 5) return first + second + missionStep("done", 3, "일정이 무사히 끝났어요");
+    return first + second + missionStep("fail", 3, "판정이 없어 보험료를 돌려받아요");
   }
 
-  function tripCard(entry, policy, now) {
-    const item = ctx.caseOf(entry.booking.subject);
-    const name = esc(item?.booking || `예약 #${entry.tokenId}`);
-    if (!policy) {
-      const open = Number(entry.booking.start) - now > ctx.config.minGap + 60;
-      const action = open ? `<button class="btn sm" data-join="${entry.tokenId}">보험 들기</button>` : `<span class="chip gray">가입 마감</span>`;
-      return `<div class="bk"><span class="bk-l">${name}<small>${when(entry.booking.start)}</small></span>${action}</div>`;
+  function foot(p, sold) {
+    const s = p.status;
+    const start = `<span class="hint">출발 ${when(p.policy.windowStart)}</span>`;
+    const refund = (mode) => `<button class="btn sm" type="button" data-refund="${p.id}" data-mode="${mode}">보험료 돌려받기</button>`;
+    if (s === 1) return `<span class="hint">${left(p.policy.biddingEnd, S.now)}</span>${p.bids.length ? `<button class="btn sm" type="button" data-bind-now="${p.id}">지금 체결하기</button>` : ""}`;
+    if (s === 2) return p.stored === 1 && sold < 100 ? refund("bind") : `<span class="hint">오라클 판정이 오면 바로 결과가 나와요</span>`;
+    if (s === 3) return p.stored === 1 ? refund("bind") : start;
+    if (s === 6 && p.stored === 2) return refund("void");
+    if (s === 6 && p.stored === 1) return refund("bind-void");
+    return start;
+  }
+
+  function tripCard(p) {
+    const { sold, coverage } = outcome(p);
+    return `<div class="card"><span class="card-t">${esc(p.item?.booking || `보험 #${p.id}`)}</span><div class="ms-list">${steps(p, sold, coverage)}</div><div class="card-foot">${foot(p, sold)}</div></div>`;
+  }
+
+  function bookingRow(b) {
+    const item = ctx.caseOf(b.booking.subject);
+    return `<button class="row-btn" type="button" data-token="${b.tokenId}"><span class="row-l"><b>${esc(item.booking)}</b><small>${esc(item.title)} · 출발 ${when(b.booking.start)}</small></span>${ICON.next}</button>`;
+  }
+
+  function renderHome(focus) {
+    const list = mine();
+    const lowGas = NETWORK === "local" && !ctx.config.participants && S.balance < ethers.parseEther("0.01");
+    $("howto").hidden = list.length > 0;
+    $("creditLine").hidden = S.credits === 0n;
+    $("credits").textContent = krw(S.credits);
+    $("gasLine").hidden = !lowGas;
+    $("withdrawBtn").hidden = S.credits === 0n;
+    $("pickBtn").classList.toggle("ghost", S.credits > 0n);
+    $("pickBtn").disabled = false;
+    if (!list.length) {
+      dropCarousel("trips");
+      paint($("trips"), emptyBlock("아직 가입한 보험이 없어요."));
+      return;
     }
-    const action = closeButton(policy) || refundButton(policy);
-    return `<div class="card"><div class="title">${name}</div>${missionSteps(policy)}${action ? `<div class="ms-act">${action}</div>` : ""}</div>`;
+    if (busy.count && carousels.has("trips")) return;
+    carousel($("trips"), { id: "trips", label: "내 여행", slides: list.map((p) => ({ key: p.id, html: tripCard(p) })) });
+    if (focus) focusCard("trips", focus);
   }
 
-  ctx.refresh = async () => {
-    const now = await ctx.now();
-    const [credits, bookings, all] = await Promise.all([ctx.read.credits(ctx.address), myBookings(), ctx.policies()]);
-    await ctx.gasBanner();
-    $("creditLine").hidden = credits === 0n;
-    $("credits").textContent = krw(credits);
-    $("withdrawBtn").hidden = credits === 0n;
+  function renderPick() {
+    if (importing) return;
+    const rows = bookable();
+    paint($("bookings"), rows.length ? rows.map(bookingRow).join("") : emptyBlock("예약 앱에서 내 예약을 불러와요."));
+    $("importBtn").classList.toggle("ghost", rows.length > 0);
+  }
 
-    const byToken = new Map(all.filter((p) => p.policy.insured === ctx.address).map((p) => [Number(p.policy.tokenId), p]));
-    const recent = bookings.slice().reverse();
-    const insured = recent.filter((b) => byToken.has(b.tokenId)).sort((a, b) => byToken.get(b.tokenId).id - byToken.get(a.tokenId).id);
-    const bookable = recent.filter((b) => !byToken.has(b.tokenId) && Number(b.booking.start) - now > ctx.config.minGap + 60);
-    $("howto").hidden = insured.length > 0;
-    $("trips").innerHTML = insured.length
-      ? carousel("trips", insured.map((b) => tripCard(b, byToken.get(b.tokenId), now)))
-      : `<div class="empty">아직 가입한 보험이 없어요.</div>`;
-    $("bookings").innerHTML = bookable.length
-      ? `<div class="bk-list">${bookable.map((b) => tripCard(b, null, now)).join("")}</div>`
-      : `<div class="empty">예약 앱에서 내 예약을 불러와요.</div>`;
-    bindCarousels();
-    document.querySelectorAll("[data-join]").forEach((el) => (el.onclick = () => joinSheet(bookings.find((b) => b.tokenId === Number(el.dataset.join)), now)));
-    document.querySelectorAll("[data-close]").forEach((el) => (el.onclick = async () => (await ctx.send("체결", () => ctx.write.bind(el.dataset.close))) && ctx.refresh()));
-    document.querySelectorAll("[data-bind]").forEach((el) => (el.onclick = async () => (await ctx.send("보험료 돌려받기", () => ctx.write.bind(el.dataset.bind))) && ctx.refresh()));
-    document.querySelectorAll("[data-void]").forEach((el) => (el.onclick = async () => (await ctx.send("보험료 돌려받기", () => ctx.write.voidPolicy(el.dataset.void))) && ctx.refresh()));
+  async function load() {
+    const [snap, bookings, balance] = await Promise.all([ctx.snapshot(), ctx.bookingsOf(ctx.address), ctx.provider.getBalance(ctx.address)]);
+    Object.assign(S, { ready: true, now: snap.time, credits: snap.credit, policies: snap.views, bookings, balance });
+  }
+
+  const refresh = refresher(async ({ focus } = {}) => {
+    try {
+      await load();
+    } catch (e) {
+      if (S.ready) throw e;
+      $("trips").innerHTML = errorBlock();
+      $("pickBtn").disabled = true;
+      throw e;
+    }
+    renderHome(focus);
+    renderPick();
+    if (joining && nav.view === "join") checkJoin();
+  });
+  ctx.refresh = refresh;
+
+  function bindSheet(p) {
+    const { sold, coverage } = outcome(p);
+    const back = p.policy.premium - (p.policy.premium * BigInt(sold)) / 100n;
+    const rows = `<div class="kvs"><div class="kv"><span class="k">보장금</span><span class="v">${krw(coverage)}</span></div>${sold < 100 ? `<div class="kv"><span class="k">돌려받는 보험료</span><span class="v">${krw(back)}</span></div>` : ""}</div>`;
+    sheet({
+      id: "bind",
+      title: "지금 체결하기",
+      body: rows,
+      actions: [{ id: "cancel", label: "취소", ghost: true }, { id: "ok", label: "지금 체결하기" }],
+      async onAction(name, ctl, button) {
+        const receipt = await ctx.sendTx(button, () => ctx.write.bind(p.id), { onError: ctl.error });
+        if (!receipt) return;
+        await ctl.close();
+        await refresh({ focus: p.id });
+        pop("체결 완료");
+      },
+    });
+  }
+
+  async function refund(button, id, mode) {
+    const receipt = await ctx.sendTx(button, async (phase) => {
+      if (mode === "void") return ctx.write.voidPolicy(id);
+      if (mode === "bind") return ctx.write.bind(id);
+      const first = await ctx.write.bind(id);
+      phase("블록을 기다리는 중…");
+      await first.wait();
+      phase("보내는 중…");
+      return ctx.write.voidPolicy(id);
+    });
+    if (!receipt) return;
+    await refresh({ focus: id });
+    pop("보험료 돌려받기 완료");
+  }
+
+  $("trips").addEventListener("click", (e) => {
+    const bindNow = e.target.closest("[data-bind-now]");
+    if (bindNow) {
+      const p = S.policies.find((x) => x.id === Number(bindNow.dataset.bindNow));
+      if (p) bindSheet(p);
+      return;
+    }
+    const back = e.target.closest("[data-refund]");
+    if (back) refund(back, Number(back.dataset.refund), back.dataset.mode);
+  });
+
+  $("withdrawBtn").onclick = async () => {
+    const receipt = await ctx.sendTx($("withdrawBtn"), () => ctx.write.withdraw());
+    if (!receipt) return;
+    const amount = withdrawn(receipt, S.credits);
+    await refresh();
+    pop("출금 완료", krw(amount), eth(amount));
   };
 
-  let importing = "";
-  function showImport() {
-    $("importBtn").textContent = importing || "내 예약 불러오기";
-    $("importBtn").disabled = Boolean(importing);
+  $("faucetBtn").onclick = async () => {
+    const state = busy($("faucetBtn"), "받기");
+    try {
+      await api(PLATFORM, "/faucet", { to: ctx.address });
+      await refresh();
+      pop("테스트 ETH를 받았어요");
+    } catch (e) {
+      toast(e.message, true);
+    } finally {
+      state.done();
+    }
+  };
+
+  $("pickBtn").onclick = () => nav.push("pick");
+
+  $("importBtn").onclick = async () => {
+    if (importing) return;
+    importing = true;
+    const state = busy($("importBtn"), "불러오는 중…");
+    paint($("bookings"), SKELETON.rows);
+    let ok = false;
+    try {
+      await ctx.importBookings((done, total) => state.set(`불러오는 중 (${done}/${total})`));
+      ok = true;
+    } catch (e) {
+      if (!e.cancelled) toast(reason(e), true);
+    } finally {
+      importing = false;
+      state.done();
+    }
+    await refresh();
+    if (ok) pop("내 예약을 불러왔어요");
+  };
+
+  $("bookings").addEventListener("click", (e) => {
+    const row = e.target.closest("[data-token]");
+    if (!row) return;
+    const entry = S.bookings.find((b) => b.tokenId === Number(row.dataset.token));
+    if (entry) openJoin(entry);
+  });
+
+  const maxMinutes = (entry) => Math.floor((Number(entry.booking.start) - S.now - Number(ctx.config.minGap) - 30) / 60);
+
+  function openJoin(entry) {
+    const item = ctx.caseOf(entry.booking.subject);
+    const most = maxMinutes(entry);
+    joining = {
+      entry,
+      item,
+      premium: weiToKrw(ethers.parseEther(item.premiumEth)),
+      coverage: weiToKrw(ethers.parseEther(item.minCoverageEth)),
+      minutes: Math.max(1, most),
+      most: Math.max(1, most),
+      error: "",
+    };
+    paintJoin();
+    nav.push("join");
   }
 
-  async function importBookings() {
-    if (importing) return;
-    importing = "불러오는 중…";
-    showImport();
-    try {
-      await ctx.importBookings((done, total) => {
-        importing = `불러오는 중 (${done}/${total})`;
-        showImport();
-      });
-      toast("내 예약을 불러왔어요");
-    } catch (e) {
-      toast(reason(e), true);
-    } finally {
-      importing = "";
-      showImport();
-      ctx.refresh();
-    }
+  function paintJoin() {
+    const { item, premium, coverage, minutes } = joining;
+    $("joinTag").textContent = item.title;
+    $("joinCoverage").textContent = `${won(coverage)}원`;
+    $("joinCondition").textContent = conditionText(item);
+    $("vPremium").textContent = `${won(premium)}원`;
+    $("vPremiumEth").textContent = eth(krwToWei(premium));
+    $("vCoverage").textContent = `${won(coverage)}원`;
+    $("vMinutes").textContent = `${minutes}분`;
+    checkJoin();
   }
-  $("importBtn").onclick = importBookings;
-  $("pickBtn").onclick = () => show("pick");
-  $("withdrawBtn").onclick = async () => (await ctx.send("출금", () => ctx.write.withdraw())) && ctx.refresh();
-  await ctx.refresh();
-  setInterval(() => !document.hidden && ctx.refresh().catch(() => {}), 10000);
+
+  function checkJoin() {
+    if ($("doJoin").getAttribute("aria-busy")) return;
+    const closed = Number(joining.entry.booking.start) - S.now <= openGap();
+    const poor = !closed && S.balance < krwToWei(joining.premium) + reserve;
+    const problem = closed ? "가입 마감" : poor ? "잔액이 부족해요" : "";
+    $("joinErr").textContent = problem || joining.error;
+    $("doJoin").disabled = Boolean(problem);
+  }
+
+  const ADJUST = {
+    premium: { title: "보험료", hint: "일정이 무사하면 투자자의 수익이 돼요", step: 10, min: 10, unit: "원" },
+    coverage: { title: "최소 보장금액", hint: "투자자가 더 높게 부를 수 있어요", step: 100, min: 100, unit: "원" },
+    minutes: { title: "모집 시간", step: 1, min: 1, unit: "분" },
+  };
+
+  function adjust(field) {
+    const spec = ADJUST[field];
+    const max = field === "minutes" ? joining.most : Infinity;
+    sheet({
+      id: "adjust",
+      title: spec.title,
+      hint: field === "minutes" ? `출발 전 최대 ${joining.most}분` : spec.hint,
+      body: stepperHtml(spec.title, spec.unit),
+      actions: [{ id: "ok", label: "확인" }],
+      focus: "none",
+      onOpen(ctl) {
+        bindStepper(ctl.el.querySelector(".stepper"), {
+          value: joining[field],
+          step: spec.step,
+          min: spec.min,
+          max,
+          onChange: (value) => {
+            joining[field] = value;
+            joining.error = "";
+            paintJoin();
+          },
+        });
+      },
+      async onAction(name, ctl) {
+        joining[field] = Math.min(max, Math.max(spec.min, joining[field]));
+        paintJoin();
+        await ctl.close();
+      },
+    });
+  }
+
+  document.querySelectorAll("[data-adjust]").forEach((row) => (row.onclick = () => adjust(row.dataset.adjust)));
+
+  $("doJoin").onclick = async () => {
+    const { entry, item, premium, coverage } = joining;
+    const condition = { oracle: ctx.config.oracle, kind: item.kindId, comparison: 0, threshold: item.threshold };
+    joining.error = "";
+    $("joinErr").textContent = "";
+    const receipt = await ctx.sendTx(
+      $("doJoin"),
+      async () => {
+        const now = await ctx.now();
+        const most = Math.floor((Number(entry.booking.start) - now - Number(ctx.config.minGap) - 30) / 60);
+        if (most < 1) throw new Error("가입 마감");
+        return ctx.write.requestPolicy(entry.tokenId, condition, krwToWei(coverage), now + Math.min(joining.minutes, most) * 60, { value: krwToWei(premium) });
+      },
+      { onError: (text) => (joining.error = text) }
+    );
+    if (!receipt) return checkJoin();
+    await nav.home();
+    await refresh();
+    const created = mine().find((p) => Number(p.policy.tokenId) === entry.tokenId);
+    if (created) focusCard("trips", created.id);
+    pop("보험 가입 완료");
+  };
+
+  await refresh();
 })().catch((e) => toast(e.message || String(e), true));
 </script>
 </body>

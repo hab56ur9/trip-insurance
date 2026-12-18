@@ -2,241 +2,396 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>보험 투자</title>
-<link rel="stylesheet" href="app.css?v=20261218n">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="app.css?v=20261219a">
 <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
-<script src="shared.js?v=20261218n"></script>
+<script src="shared.js?v=20261219a"></script>
 </head>
-<body>
+<body data-role="investor">
 <main>
-  <div class="top">
-    <div class="row" style="gap: 4px;"><button class="back" id="back" hidden aria-label="뒤로">‹</button><h1 id="heading">보험 투자</h1></div>
-    <div class="row" style="gap: 6px;">
-    <span class="pill"><span class="dot" id="dot"></span>
-      <select id="walletMode" aria-label="지갑">
+  <header class="top">
+    <button class="back" id="back" type="button" hidden aria-label="뒤로" data-icon="back"></button>
+    <h1 id="heading" tabindex="-1">보험 투자</h1>
+    <div class="top-act">
+      <button class="wallet" id="walletChip" type="button" aria-haspopup="dialog"><span class="dot" id="dot"></span><span id="walletLabel">지갑</span><i data-icon="down"></i></button>
+      <button class="swap" id="swap" type="button" data-href="buy/" data-icon="swap">보험</button>
+      <select id="walletMode" hidden aria-hidden="true" tabindex="-1">
         <option value="5">투자자 alice #5</option>
         <option value="6">투자자 bob #6</option>
         <option value="7">투자자 carol #7</option>
         <option value="temp">내 임시 지갑</option>
         <option value="key">키로 접속</option>
       </select>
-    </span>
-    <a class="swap" id="nav" href="buy/" aria-label="보험 화면으로 전환"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4 3 8l4 4"/><path d="M3 8h14"/><path d="m17 20 4-4-4-4"/><path d="M21 16H7"/></svg>보험</a>
     </div>
-  </div>
-
-  <section data-view="home" class="split">
-    <div class="hero" id="hero">
-      <span class="tag">내 지갑</span>
-      <div class="big" id="balance">—</div>
-      <div class="sub" id="creditLine" hidden></div>
-    </div>
-    <div class="card" id="wait" hidden><div class="title">시연자가 ETH를 보내 주길 기다리는 중이에요</div><div class="meta">받으면 입찰할 수 있어요. 테스트넷 ETH라 실제 돈은 아니에요.</div></div>
-    <div class="card" id="gas" hidden><div class="row"><span><span class="title">가스비가 부족해요</span><div class="meta">테스트 ETH를 한 번 받을 수 있어요.</div></span><button class="btn sm" id="gasBtn">받기</button></div></div>
-    <div class="bottom">
-    <div class="section">
-      <h2>입찰할 수 있는 보험</h2>
-      <div id="open"><div class="empty">불러오는 중…</div></div>
-    </div>
-    <div class="section">
-      <h2>내 투자</h2>
-      <div id="mine"><div class="empty">불러오는 중…</div></div>
-    </div>
-    </div>
-    <div class="cta" id="homeCta" hidden><div class="inner"><button class="btn" id="withdrawBtn">출금하기</button></div></div>
-  </section>
+  </header>
 
   <section data-view="join" hidden>
-    <div class="hero">
-      <span class="tag">시연 참여</span>
-      <div class="big">투자자가 되어 <em>보험료</em> 나눠 받기</div>
-      <ol class="howto">
-        <li>이름을 넣으면 이 폰에 지갑이 생겨요</li>
-        <li>시연자가 입찰에 쓸 테스트 ETH를 보내 줘요</li>
-        <li>보험에 입찰하고, 판정이 나면 출금해요</li>
-      </ol>
+    <div class="view-body">
+      <div class="hd">
+        <span class="tag">참여</span>
+        <h2 class="big">투자자가 되어 <em>보험료</em> 나눠 받기</h2>
+        <ol class="howto">
+          <li>이름을 넣으면 이 폰에 지갑이 생겨요</li>
+          <li>입찰에 쓸 테스트 ETH를 받아요</li>
+          <li>보험에 입찰하고, 판정이 나면 출금해요</li>
+        </ol>
+      </div>
+      <div class="panel-field">
+        <div class="field">
+          <label for="joinName">이름</label>
+          <input id="joinName" maxlength="20" autocomplete="name" enterkeyhint="go" placeholder="홍길동">
+        </div>
+      </div>
+      <p class="form-err" id="joinErr" role="alert"></p>
     </div>
-    <div class="panel-field">
-      <div class="field">
-        <label for="joinName">이름</label>
-        <input id="joinName" maxlength="20" autocomplete="name" placeholder="홍길동">
+    <div class="cta"><div class="inner"><button class="btn" id="doJoin" type="button">참여하기</button></div></div>
+  </section>
+
+  <section data-view="home" class="home">
+    <div class="view-body">
+      <div class="hd">
+        <span class="tag">내 지갑</span>
+        <h2 class="big num" id="balance">—</h2>
+        <p class="meta" id="creditLine" hidden>출금할 수 있는 금액 <b id="credits"></b></p>
+        <p class="meta" id="waitLine" hidden>ETH를 받으면 입찰할 수 있어요</p>
+        <p class="meta gas" id="gasLine" hidden>가스비가 부족해요 <button class="btn sm" id="faucetBtn" type="button">받기</button></p>
+      </div>
+      <div class="slot" id="mine"></div>
+    </div>
+    <div class="cta"><div class="inner"><button class="btn" id="pickBtn" type="button">보험 고르기</button><button class="btn" id="withdrawBtn" type="button" hidden>출금하기</button></div></div>
+  </section>
+
+  <section data-view="picker" hidden>
+    <div class="view-body">
+      <div class="list">
+        <h2>입찰할 수 있는 보험</h2>
+        <div id="openList"></div>
       </div>
     </div>
-    <div class="cta"><div class="inner"><button class="btn" id="doJoin">참여하기</button></div></div>
   </section>
 
   <section data-view="bid" hidden>
-    <div class="hero">
-      <span class="tag" id="bidTitle"></span>
-      <div class="big">무사하면 <em id="rate"></em></div>
-      <div class="sub" id="summary"></div>
-      <div class="sub" id="bidNote"></div>
-    </div>
-    <div class="order">
-      <div class="order-row">
-        <span class="k">지분당 보장금액</span>
-        <span class="stepper"><button type="button" data-step="price:-1" aria-label="1원 내리기">−</button><input id="price" inputmode="numeric" aria-label="지분당 보장금액"><span class="unit">원</span><button type="button" data-step="price:1" aria-label="1원 올리기">+</button></span>
+    <div class="view-body">
+      <div class="hd">
+        <span class="tag" id="bidTag"></span>
+        <h2 class="big">무사하면 <em id="rate"></em></h2>
+        <p class="meta"><b id="deposit"></b> 맡기면 <b class="up" id="share"></b></p>
+        <small class="eth" id="depositEth"></small>
+        <p class="meta" id="bidNote"></p>
       </div>
-      <div class="order-row">
-        <span class="k">지분 수</span>
-        <span class="stepper"><button type="button" data-step="units:-1" aria-label="1개 빼기">−</button><input id="units" inputmode="numeric" aria-label="지분 수"><span class="unit">개</span><button type="button" data-step="units:1" aria-label="1개 더하기">+</button></span>
+      <div class="rows">
+        <div class="vrow"><span class="k">지분 수</span><span id="unitsStepper"></span></div>
+        <div class="quick-row"><span class="meta" id="unitsMax"></span><span class="quick"><button type="button" data-units="10">10개</button><button type="button" data-units="50">50개</button><button type="button" data-units="max">최대</button></span></div>
+        <button class="vrow" type="button" id="priceRow"><span class="k">지분당 보장금액</span><span class="v" id="vPrice"></span><i data-icon="next"></i></button>
       </div>
-      <div class="quick"><button type="button" data-units-set="10">10개</button><button type="button" data-units-set="50">50개</button><button type="button" data-units-set="100">최대</button></div>
+      <p class="form-err" id="bidErr" role="alert"></p>
     </div>
-    <div class="cta"><div class="inner"><button class="btn" id="doBid">입찰하기</button></div></div>
+    <div class="cta"><div class="inner"><button class="btn" id="doBid" type="button">입찰하기</button></div></div>
   </section>
 </main>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
 (async () => {
-  const ctx = await setup();
-  const show = createViews({ home: "보험 투자", bid: "입찰하기", join: "시연 참여" });
-  const participants = ctx.config.participants;
+  nav.init({ join: "참여", home: "보험 투자", picker: "보험 고르기", bid: "입찰하기" });
+  $("mine").innerHTML = SKELETON.card;
+  $("openList").innerHTML = SKELETON.rows;
+
+  let ctx;
+  try {
+    ctx = await setup();
+  } catch (e) {
+    console.error(e);
+    $("mine").innerHTML = errorBlock();
+    $("pickBtn").disabled = true;
+    return;
+  }
+  mountHome(ctx);
+
+  const participants = QUERY.get("participants") || ctx.config.participants;
+  const reserve = gasReserve(ctx.config);
+  const S = { ready: false, now: 0, credits: 0n, balance: 0n, policies: [] };
   let bidding = null;
-  let policies = [];
+  let units = null;
+
+  const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+  const trusted = (p) => p.item
+    && same(p.policy.condition.oracle, ctx.config.oracle)
+    && p.policy.condition.kind === p.item.kindId
+    && Number(p.policy.condition.comparison) === 0
+    && Number(p.policy.condition.threshold) === p.item.threshold;
+  const openList = () => S.policies.filter((p) => p.status === 1 && trusted(p) && p.policy.insured !== ctx.address && p.policy.condition.oracle !== ctx.address).sort((a, b) => b.id - a.id);
+  const myList = () => S.policies.filter((p) => p.bids.some((b) => b.bidder === ctx.address)).sort((a, b) => b.id - a.id);
 
   const startOf = (p) => p.policy.minCoverage / 100n;
-  const riskLevel = (pct) => (pct <= 2 ? ["low", "낮음"] : pct <= 4 ? ["mid", "보통"] : ["high", "높음"]);
-  const riskChip = (item) => {
-    if (!item) return "";
-    const [level, word] = riskLevel(item.riskPct);
-    return `<span class="chip risk-${level}">위험도 ${word} ${item.riskPct}%</span>`;
+  const floorOf = (p) => (p.policy.minCoverage + 99n) / 100n;
+  const topOf = (p) => p.bids.reduce((a, b) => (b.unitCoverage > a ? b.unitCoverage : a), 0n);
+  const defaultKrw = (p) => weiToKrwCeil(topOf(p) > startOf(p) ? topOf(p) : startOf(p));
+  const priceWei = (p, price) => {
+    const wei = krwToWei(price);
+    return wei < floorOf(p) ? floorOf(p) : wei;
   };
   const rateOf = (premium, unitCoverage) => (Number(premium) * 0.98 / (100 * Number(unitCoverage)) * 100).toFixed(2);
-  const topOf = (p) => p.bids.reduce((a, b) => (b.unitCoverage > a ? b.unitCoverage : a), 0n);
+  const rateText = (p) => `+${rateOf(p.policy.premium, priceWei(p, defaultKrw(p)))}%`;
+  const riskChip = (item) => {
+    const [level, word] = item.riskPct <= 2 ? ["low", "낮음"] : item.riskPct <= 4 ? ["mid", "보통"] : ["high", "높음"];
+    return `<span class="chip risk-${level}">위험도 ${word} ${item.riskPct}%</span>`;
+  };
 
-  function openCard(p, now) {
-    return `<div class="card tap" data-open="${p.id}">
-      <div class="row"><span class="title">${esc(p.item?.title || `보험 #${p.id}`)}</span><span class="amount up">+${rateOf(p.policy.premium, startOf(p))}%</span></div>
-      <div class="row"><span class="meta">${left(p.policy.biddingEnd, now)}</span>${riskChip(p.item)}</div>
-    </div>`;
-  }
-
-  function investSteps(s, bidUnits, bidDeposit, won, deposit, share) {
-    const step = missionStep;
-    const first = step("done", 1, "입찰했어요", krw(bidDeposit));
-    const second = s === 1 ? step("on", 2, "마감을 기다리고 있어요", `${bidUnits}개`)
-      : s === 3 ? step("fail", 2, "유찰돼 예치금을 돌려받아요")
-      : step("done", 2, `${won}개를 배정받았어요`, krw(deposit));
-    const third = s === 5 ? step("done", 3, "보험료 몫을 받아요", `+${krw(share)}`)
-      : s === 4 ? step("fail", 3, "예치금이 보장금으로 나갔어요", `+${krw(share)}`)
-      : s === 6 ? step("fail", 3, "판정이 없어 예치금을 돌려받아요")
-      : step(s === 2 ? "on" : "lock", 3, "일정이 무사하면 보험료 몫을 받아요", `+${krw(share)}`);
-    return `<div class="ms-list">${first}${second}${third}</div>`;
-  }
-
-  function myCard(p) {
+  function holding(p) {
     const filled = p.stored >= 2 ? p.bids.map((b) => Number(b.filled)) : p.status === 1 ? p.bids.map(() => 0) : allocation(p.bids);
     const mine = p.bids.map((b, i) => ({ b, filled: filled[i] })).filter(({ b }) => b.bidder === ctx.address);
+    const units = mine.reduce((a, m) => a + Number(m.b.units), 0);
     const won = mine.reduce((a, m) => a + m.filled, 0);
+    const bidDeposit = mine.reduce((a, m) => a + BigInt(m.b.units) * m.b.unitCoverage, 0n);
     const deposit = mine.reduce((a, m) => a + BigInt(m.filled) * m.b.unitCoverage, 0n);
+    const share = p.policy.unitShare > 0n ? BigInt(won) * p.policy.unitShare : (p.policy.premium * 98n * BigInt(p.status === 1 ? units : won)) / 10000n;
     const refundable = p.status !== 1 && mine.some(({ b, filled }) => !b.refunded && Number(b.units) > filled);
     const payable = [4, 5, 6].includes(p.status) && mine.some(({ b, filled }) => !b.claimed && filled > 0);
-    const action = refundable || payable ? `<div class="ms-act"><button class="btn sm" data-claim="${p.id}">청구하기</button></div>` : "";
-    const bidUnits = mine.reduce((a, m) => a + Number(m.b.units), 0);
-    const bidDeposit = mine.reduce((a, m) => a + BigInt(m.b.units) * m.b.unitCoverage, 0n);
-    const share = (p.policy.premium * 98n * BigInt(p.status === 1 || p.status === 3 ? bidUnits : won)) / 10000n;
-    return `<div class="card"><div class="title">${esc(p.item?.title || `보험 #${p.id}`)}</div>${investSteps(p.status, bidUnits, bidDeposit, won, deposit, share)}${action}</div>`;
+    return { units, won, bidDeposit, deposit, share, claimable: refundable || payable };
   }
 
-  const digits = (v) => Number(String(v).replace(/[^0-9]/g, "")) || 0;
-  function updateDeposit() {
-    let total = 0n;
-    try { total = krwToWei($("price").value) * BigInt(Math.max(0, digits($("units").value))); } catch {}
-    const units = Math.min(100, Math.max(0, digits($("units").value)));
-    const share = bidding ? (bidding.policy.premium * 98n * BigInt(units)) / 10000n : 0n;
-    $("summary").innerHTML = `<b>${krw(total)}</b> 맡기면 <b>+${krw(share)}</b>`;
-    let price = 0n;
-    try { price = krwToWei($("price").value); } catch {}
-    $("rate").textContent = bidding && price > 0n ? `+${rateOf(bidding.policy.premium, price)}%` : "—";
+  function investCard(p) {
+    const h = holding(p);
+    const s = p.status;
+    const plus = `+${krw(h.share)}`;
+    let rows = missionStep("done", 1, "입찰했어요", krw(h.bidDeposit));
+    if (s === 1) rows += missionStep("on", 2, "마감을 기다리고 있어요", `${h.units}개`) + missionStep("lock", 3, "무사하면 보험료 몫을 받아요", plus);
+    else if (h.won === 0) rows += missionStep("fail", 2, "배정받지 못했어요", krw(h.bidDeposit));
+    else {
+      rows += missionStep("done", 2, `${h.won}개를 배정받았어요`, krw(h.deposit));
+      rows += s === 2 ? missionStep("on", 3, "무사하면 보험료 몫을 받아요", plus)
+        : s === 4 ? missionStep("fail", 3, "예치금이 보장금으로 나갔어요", plus)
+        : s === 5 ? missionStep("done", 3, "보험료 몫을 받아요", plus)
+        : missionStep("fail", 3, "판정이 없어 예치금을 돌려받아요");
+    }
+    const footer = h.claimable ? `<button class="btn sm" type="button" data-claim="${p.id}">청구하기</button>`
+      : s === 1 ? `<span class="hint">마감 ${left(p.policy.biddingEnd, S.now)}</span>`
+      : s === 2 && h.won > 0 ? `<span class="hint">오라클 판정이 오면 바로 결과가 나와요</span>`
+      : `<span class="hint">청구 완료</span>`;
+    return `<div class="card"><span class="card-t">${esc(p.item?.title || `보험 #${p.id}`)}</span><div class="ms-list">${rows}</div><div class="card-foot">${footer}</div></div>`;
   }
-  $("units").oninput = updateDeposit;
-  $("price").oninput = updateDeposit;
-  document.querySelectorAll("[data-step]").forEach((el) => (el.onclick = () => {
-    const [field, delta] = el.dataset.step.split(":");
-    const next = Math.max(field === "units" ? 1 : 0, digits($(field).value) + Number(delta));
-    $(field).value = field === "units" ? String(Math.min(100, next)) : won(next);
-    updateDeposit();
-  }));
-  document.querySelectorAll("[data-units-set]").forEach((el) => (el.onclick = () => {
-    $("units").value = el.dataset.unitsSet;
-    updateDeposit();
+
+  function openCard(p) {
+    return `<button class="card open-card" type="button" data-open="${p.id}"><span class="card-t">${esc(p.item.title)}</span><span class="open-rate">무사하면 <em>${rateText(p)}</em></span><span class="open-meta">${riskChip(p.item)}<span class="meta">${esc(conditionText(p.item))}</span></span><span class="card-foot"><span class="hint">마감 ${left(p.policy.biddingEnd, S.now)}</span><span class="go">입찰하기${ICON.next}</span></span></button>`;
+  }
+
+  function pickerRow(p) {
+    return `<button class="row-btn" type="button" data-open="${p.id}"><span class="row-l"><span class="row-1"><b>${esc(p.item.title)}</b><em class="rate">${rateText(p)}</em></span><small>${left(p.policy.biddingEnd, S.now)} · ${riskChip(p.item)}</small></span>${ICON.next}</button>`;
+  }
+
+  function renderHome(focus) {
+    const lowGas = NETWORK === "local" && !participants && S.balance < ethers.parseEther("0.01");
+    $("balance").textContent = krw(S.balance);
+    $("creditLine").hidden = S.credits === 0n;
+    $("credits").textContent = krw(S.credits);
+    $("waitLine").hidden = !participants || S.balance > 0n;
+    $("gasLine").hidden = !lowGas;
+    $("withdrawBtn").hidden = S.credits === 0n;
+    $("pickBtn").classList.toggle("ghost", S.credits > 0n);
+    $("pickBtn").disabled = false;
+    if (busy.count && carousels.size) return;
+    const mine = myList();
+    const open = openList();
+    if (mine.length) {
+      dropCarousel("open");
+      carousel($("mine"), { id: "mine", label: "내 투자", slides: mine.map((p) => ({ key: p.id, html: investCard(p) })) });
+      if (focus) focusCard("mine", focus);
+    } else if (open.length) {
+      dropCarousel("mine");
+      carousel($("mine"), { id: "open", label: "입찰할 수 있는 보험", slides: open.map((p) => ({ key: p.id, html: openCard(p) })) });
+    } else {
+      dropCarousel("mine");
+      dropCarousel("open");
+      paint($("mine"), emptyBlock("지금 입찰할 수 있는 보험이 없어요."));
+    }
+  }
+
+  function renderPicker() {
+    const open = openList();
+    paint($("openList"), open.length ? open.map(pickerRow).join("") : emptyBlock("지금 입찰할 수 있는 보험이 없어요."));
+  }
+
+  async function load() {
+    const [snap, balance] = await Promise.all([ctx.snapshot(), ctx.provider.getBalance(ctx.address)]);
+    Object.assign(S, { ready: true, now: snap.time, credits: snap.credit, policies: snap.views, balance });
+  }
+
+  const refresh = refresher(async ({ focus } = {}) => {
+    try {
+      await load();
+    } catch (e) {
+      if (S.ready) throw e;
+      $("mine").innerHTML = errorBlock();
+      $("pickBtn").disabled = true;
+      throw e;
+    }
+    renderHome(focus);
+    renderPicker();
+    if (bidding && nav.view === "bid") {
+      bidding.p = S.policies.find((x) => x.id === bidding.p.id) || bidding.p;
+      paintBid();
+    }
+  });
+  ctx.refresh = refresh;
+
+  function openBid(id) {
+    const p = S.policies.find((x) => x.id === Number(id));
+    if (!p) return;
+    bidding = { p, price: defaultKrw(p), error: "" };
+    if (!units) {
+      $("unitsStepper").innerHTML = stepperHtml("지분 수", "개");
+      units = bindStepper($("unitsStepper").firstElementChild, { value: 10, step: 1, min: 1, max: 100, onChange: () => ((bidding.error = ""), paintBid()) });
+    }
+    units.limit({ max: 100 });
+    units.set(10);
+    paintBid();
+    nav.push("bid");
+  }
+
+  function affordable() {
+    const wei = priceWei(bidding.p, bidding.price);
+    const spare = S.balance - reserve;
+    return spare > 0n ? Number(spare / wei) : 0;
+  }
+
+  function paintBid() {
+    const { p, price } = bidding;
+    const most = Math.min(100, affordable());
+    units.limit({ max: Math.max(1, most) });
+    const count = units.value;
+    const wei = priceWei(p, price);
+    const deposit = wei * BigInt(count);
+    $("bidTag").textContent = p.item?.title || `보험 #${p.id}`;
+    $("rate").textContent = `+${rateOf(p.policy.premium, wei)}%`;
+    $("deposit").textContent = krw(deposit);
+    $("share").textContent = `+${krw((p.policy.premium * 98n * BigInt(count)) / 10000n)}`;
+    $("depositEth").textContent = eth(deposit);
+    $("bidNote").textContent = `${conditionText(p.item)} · 마감 ${left(p.policy.biddingEnd, S.now)}`;
+    $("unitsMax").textContent = `최대 ${Math.max(1, most)}개`;
+    $("vPrice").textContent = `${won(price)}원`;
+    if ($("doBid").getAttribute("aria-busy")) return;
+    const closed = p.status !== 1 || S.now >= Number(p.policy.biddingEnd);
+    const problem = closed ? "입찰이 마감됐어요" : most < 1 ? "잔액이 부족해요" : "";
+    $("bidErr").textContent = problem || bidding.error;
+    $("doBid").disabled = Boolean(problem);
+  }
+
+  document.querySelectorAll("[data-units]").forEach((chip) => (chip.onclick = () => {
+    units.set(chip.dataset.units === "max" ? Math.min(100, affordable()) : Number(chip.dataset.units));
+    bidding.error = "";
+    paintBid();
   }));
 
-  async function openBid(id) {
-    const p = policies.find((x) => x.id === Number(id));
-    const now = await ctx.now();
-    bidding = p;
-    const start = startOf(p);
-    const top = topOf(p);
-    $("bidTitle").textContent = p.item?.title || `보험 #${p.id}`;
-    $("bidNote").textContent = `${conditionText(p.item)} · ${left(p.policy.biddingEnd, now)}`;
-    $("units").value = "10";
-    $("price").value = won(weiToKrwCeil(top > start ? top : start));
-    updateDeposit();
-    show("bid");
-  }
+  $("priceRow").onclick = () => {
+    const p = bidding.p;
+    sheet({
+      id: "price",
+      title: "지분당 보장금액",
+      hint: "보장금액이 높은 입찰부터 지분을 받아요.",
+      body: stepperHtml("지분당 보장금액", "원"),
+      actions: [{ id: "ok", label: "확인" }],
+      focus: "none",
+      onOpen(ctl) {
+        bindStepper(ctl.el.querySelector(".stepper"), {
+          value: bidding.price,
+          step: 1,
+          min: weiToKrwCeil(startOf(p)),
+          onChange: (value) => {
+            bidding.price = value;
+            bidding.error = "";
+            paintBid();
+          },
+        });
+      },
+      async onAction(name, ctl) {
+        bidding.price = Math.max(weiToKrwCeil(startOf(p)), bidding.price);
+        paintBid();
+        await ctl.close();
+      },
+    });
+  };
 
   $("doBid").onclick = async () => {
-    let price;
-    try { price = krwToWei($("price").value); } catch { return toast("지분당 보장금액을 확인해 주세요", true); }
-    const units = digits($("units").value);
-    $("doBid").disabled = true;
-    const ok = await ctx.send("입찰", () => ctx.write.placeBid(bidding.id, units, price, { value: price * BigInt(units) }));
-    $("doBid").disabled = false;
-    if (ok) { history.back(); ctx.refresh(); }
+    const { p, price } = bidding;
+    const count = units.value;
+    const wei = priceWei(p, price);
+    bidding.error = "";
+    $("bidErr").textContent = "";
+    const receipt = await ctx.sendTx($("doBid"), () => ctx.write.placeBid(p.id, count, wei, { value: wei * BigInt(count) }), {
+      onError: (text) => (bidding.error = text === ERRORS.InvalidRequest ? "입력값을 확인해 주세요" : text),
+    });
+    if (!receipt) return paintBid();
+    await nav.home();
+    await refresh({ focus: p.id });
+    pop("입찰 완료");
   };
 
-  ctx.refresh = async () => {
-    const now = await ctx.now();
-    const [credits, balance, all] = await Promise.all([ctx.read.credits(ctx.address), ctx.provider.getBalance(ctx.address), ctx.policies()]);
-    policies = all;
-    await ctx.gasBanner();
-    $("wait").hidden = !participants || balance > 0n;
-    $("balance").textContent = krw(balance);
-    $("creditLine").hidden = credits === 0n;
-    $("creditLine").innerHTML = `출금할 수 있는 금액 <b>${krw(credits)}</b>`;
-    $("homeCta").hidden = credits === 0n;
+  document.addEventListener("click", (e) => {
+    const open = e.target.closest("[data-open]");
+    if (open) return openBid(open.dataset.open);
+    const claim = e.target.closest("[data-claim]");
+    if (claim) claimOne(claim, Number(claim.dataset.claim));
+  });
 
-    const open = all.filter((p) => p.status === 1 && p.policy.insured !== ctx.address).reverse();
-    $("open").innerHTML = open.length ? carousel("open", open.map((p) => openCard(p, now))) : `<div class="empty">지금 입찰할 수 있는 보험이 없어요.</div>`;
-    const mine = all.filter((p) => p.bids.some((b) => b.bidder === ctx.address)).reverse();
-    $("mine").innerHTML = mine.length ? carousel("mine", mine.map(myCard)) : `<div class="empty">아직 입찰한 보험이 없어요.</div>`;
-    bindCarousels();
+  async function claimOne(button, id) {
+    const receipt = await ctx.sendTx(button, () => ctx.write.claim(id));
+    if (!receipt) return;
+    await refresh({ focus: id });
+    pop("청구 완료");
+  }
 
-    document.querySelectorAll("[data-open]").forEach((el) => (el.onclick = () => openBid(el.dataset.open)));
-    document.querySelectorAll("[data-claim]").forEach((el) => (el.onclick = async () => (await ctx.send("청구", () => ctx.write.claim(el.dataset.claim))) && ctx.refresh()));
+  $("pickBtn").onclick = () => nav.push("picker");
+
+  $("withdrawBtn").onclick = async () => {
+    const receipt = await ctx.sendTx($("withdrawBtn"), () => ctx.write.withdraw());
+    if (!receipt) return;
+    const amount = withdrawn(receipt, S.credits);
+    await refresh();
+    pop("출금 완료", krw(amount), eth(amount));
   };
 
-  $("withdrawBtn").onclick = async () => (await ctx.send("출금", () => ctx.write.withdraw())) && ctx.refresh();
-
-  $("doJoin").onclick = async () => {
-    const name = $("joinName").value.trim();
-    if (!name) return toast("이름을 입력해 주세요", true);
-    $("doJoin").disabled = true;
+  $("faucetBtn").onclick = async () => {
+    const state = busy($("faucetBtn"), "받기");
     try {
-      const result = await api(participants, "", { address: ctx.address, name });
-      if (!result.ok) throw new Error(result.full ? "참여 인원이 가득 찼어요" : "참여하지 못했어요");
-      toast(`${name}님, 참여했어요`);
-      show("home", false);
+      await api(PLATFORM, "/faucet", { to: ctx.address });
+      await refresh();
+      pop("테스트 ETH를 받았어요");
     } catch (e) {
       toast(e.message, true);
     } finally {
-      $("doJoin").disabled = false;
+      state.done();
     }
   };
-  if (participants && QUERY.get("join") !== "off") {
-    const joined = (await api(participants, "")).some((p) => p.address.toLowerCase() === ctx.address.toLowerCase());
-    if (!joined) {
-      show("join", false);
-      $("back").hidden = true;
+
+  async function join() {
+    const name = $("joinName").value.trim();
+    $("joinErr").textContent = "";
+    if (!name) return ($("joinErr").textContent = "이름을 입력해 주세요");
+    const state = busy($("doJoin"), "참여하기");
+    try {
+      const result = await api(participants, "", { address: ctx.address, name });
+      if (!result.ok) throw new Error(result.full ? "참여 인원이 가득 찼어요" : "참여하지 못했어요");
+      state.done();
+      nav.replace("home");
+      pop(`${name}님, 참여했어요`);
+    } catch (e) {
+      state.done();
+      $("joinErr").textContent = e.message === "참여 인원이 가득 찼어요" ? e.message : "참여하지 못했어요";
     }
   }
-  await ctx.refresh();
-  setInterval(() => !document.hidden && ctx.refresh().catch(() => {}), 10000);
+  $("doJoin").onclick = join;
+  $("joinName").addEventListener("keydown", (e) => e.key === "Enter" && join());
+
+  if (participants && QUERY.get("join") !== "off") {
+    const joined = await api(participants, "")
+      .then((list) => list.some((row) => same(row.address, ctx.address)))
+      .catch(() => true);
+    if (!joined) nav.replace("join");
+  }
+  await refresh();
 })().catch((e) => toast(e.message || String(e), true));
 </script>
 </body>
