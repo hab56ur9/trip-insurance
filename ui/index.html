@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>보험 투자</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
-<link rel="stylesheet" href="app.css?v=20261219a">
+<link rel="stylesheet" href="app.css?v=20261219b">
 <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
-<script src="shared.js?v=20261219a"></script>
+<script src="shared.js?v=20261219b"></script>
 </head>
 <body data-role="investor">
 <main>
@@ -16,7 +16,7 @@
     <h1 id="heading" tabindex="-1">보험 투자</h1>
     <div class="top-act">
       <button class="wallet" id="walletChip" type="button" aria-haspopup="dialog"><span class="dot" id="dot"></span><span id="walletLabel">지갑</span><i data-icon="down"></i></button>
-      <button class="swap" id="swap" type="button" data-href="buy/" data-icon="swap">보험</button>
+      <button class="swap" id="swap" type="button" data-href="buy/" data-icon="swap" hidden>보험</button>
       <select id="walletMode" hidden aria-hidden="true" tabindex="-1">
         <option value="5">투자자 alice #5</option>
         <option value="6">투자자 bob #6</option>
@@ -30,7 +30,6 @@
   <section data-view="join" hidden>
     <div class="view-body">
       <div class="hd">
-        <span class="tag">참여</span>
         <h2 class="big">투자자가 되어 <em>보험료</em> 나눠 받기</h2>
         <ol class="howto">
           <li>이름을 넣으면 이 폰에 지갑이 생겨요</li>
@@ -80,10 +79,11 @@
         <p class="meta"><b id="deposit"></b> 맡기면 <b class="up" id="share"></b></p>
         <small class="eth" id="depositEth"></small>
         <p class="meta" id="bidNote"></p>
+        <p class="meta" id="bidLeft"></p>
       </div>
       <div class="rows">
         <div class="vrow"><span class="k">지분 수</span><span id="unitsStepper"></span></div>
-        <div class="quick-row"><span class="meta" id="unitsMax"></span><span class="quick"><button type="button" data-units="10">10개</button><button type="button" data-units="50">50개</button><button type="button" data-units="max">최대</button></span></div>
+        <div class="quick-row" id="quickRow"><span class="meta" id="unitsMax"></span><span class="quick"><button type="button" data-units="10">10개</button><button type="button" data-units="50">50개</button><button type="button" data-units="max">최대</button></span></div>
         <button class="vrow" type="button" id="priceRow"><span class="k">지분당 보장금액</span><span class="v" id="vPrice"></span><i data-icon="next"></i></button>
       </div>
       <p class="form-err" id="bidErr" role="alert"></p>
@@ -95,7 +95,8 @@
 
 <script>
 (async () => {
-  nav.init({ join: "참여", home: "보험 투자", picker: "보험 고르기", bid: "입찰하기" });
+  nav.init({ join: "보험 투자", home: "보험 투자", picker: "보험 고르기", bid: "입찰하기" });
+  mountSwap();
   $("mine").innerHTML = SKELETON.card;
   $("openList").innerHTML = SKELETON.rows;
 
@@ -106,15 +107,35 @@
     console.error(e);
     $("mine").innerHTML = errorBlock();
     $("pickBtn").disabled = true;
+    $("walletChip").hidden = true;
+    $("swap").hidden = false;
     return;
   }
   mountHome(ctx);
 
   const participants = QUERY.get("participants") || ctx.config.participants;
+  const guest = Boolean(participants) && QUERY.get("join") !== "off";
+  $("swap").hidden = guest;
+  if (guest && ctx.walletMode !== "key") $("walletMode").querySelector('option[value="key"]')?.remove();
   const reserve = gasReserve(ctx.config);
   const S = { ready: false, now: 0, credits: 0n, balance: 0n, policies: [] };
   let bidding = null;
   let units = null;
+  let seenBalance = null;
+
+  ctx.onWalletChange = () => {
+    S.ready = false;
+    seenBalance = null;
+    dropCarousel("mine");
+    dropCarousel("open");
+    paint($("mine"), SKELETON.card);
+    $("balance").textContent = "—";
+    $("creditLine").hidden = true;
+    $("waitLine").hidden = true;
+    $("gasLine").hidden = true;
+    $("withdrawBtn").hidden = true;
+    $("pickBtn").classList.remove("ghost");
+  };
 
   const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
   const trusted = (p) => p.item
@@ -141,13 +162,13 @@
   };
 
   function holding(p) {
-    const filled = p.stored >= 2 ? p.bids.map((b) => Number(b.filled)) : p.status === 1 ? p.bids.map(() => 0) : allocation(p.bids);
+    const filled = p.stored >= 2 ? p.bids.map((b) => Number(b.filled)) : allocation(p.bids);
     const mine = p.bids.map((b, i) => ({ b, filled: filled[i] })).filter(({ b }) => b.bidder === ctx.address);
     const units = mine.reduce((a, m) => a + Number(m.b.units), 0);
     const won = mine.reduce((a, m) => a + m.filled, 0);
     const bidDeposit = mine.reduce((a, m) => a + BigInt(m.b.units) * m.b.unitCoverage, 0n);
     const deposit = mine.reduce((a, m) => a + BigInt(m.filled) * m.b.unitCoverage, 0n);
-    const share = p.policy.unitShare > 0n ? BigInt(won) * p.policy.unitShare : (p.policy.premium * 98n * BigInt(p.status === 1 ? units : won)) / 10000n;
+    const share = p.policy.unitShare > 0n ? BigInt(won) * p.policy.unitShare : (p.policy.premium * 98n * BigInt(won)) / 10000n;
     const refundable = p.status !== 1 && mine.some(({ b, filled }) => !b.refunded && Number(b.units) > filled);
     const payable = [4, 5, 6].includes(p.status) && mine.some(({ b, filled }) => !b.claimed && filled > 0);
     return { units, won, bidDeposit, deposit, share, claimable: refundable || payable };
@@ -158,32 +179,34 @@
     const s = p.status;
     const plus = `+${krw(h.share)}`;
     let rows = missionStep("done", 1, "입찰했어요", krw(h.bidDeposit));
-    if (s === 1) rows += missionStep("on", 2, "마감을 기다리고 있어요", `${h.units}개`) + missionStep("lock", 3, "무사하면 보험료 몫을 받아요", plus);
-    else if (h.won === 0) rows += missionStep("fail", 2, "배정받지 못했어요", krw(h.bidDeposit));
+    if (s === 1) rows += missionStep("on", 2, "마감 뒤 배정돼요", h.won < h.units ? `${h.won}<small>/${h.units}개</small>` : `${h.units}개`) + missionStep("lock", 3, "무사하면 보험료 몫을 받아요", h.won ? plus : "");
+    else if (h.won === 0) rows += missionStep("fail", 2, "배정받지 못했어요");
     else {
-      rows += missionStep("done", 2, `${h.won}개를 배정받았어요`, krw(h.deposit));
+      rows += missionStep("done", 2, `${h.won}개를 배정받았어요`, h.deposit === h.bidDeposit ? "" : krw(h.deposit));
       rows += s === 2 ? missionStep("on", 3, "무사하면 보험료 몫을 받아요", plus)
-        : s === 4 ? missionStep("fail", 3, "예치금이 보장금으로 나갔어요", plus)
-        : s === 5 ? missionStep("done", 3, "보험료 몫을 받아요", plus)
-        : missionStep("fail", 3, "판정이 없어 예치금을 돌려받아요");
+        : s === 4 ? missionStep("fail", 3, "예치금이 보장금으로 나갔어요")
+        : s === 5 ? missionStep(h.claimable ? "on" : "done", 3, "예치금과 보험료 몫을 받아요", plus)
+        : missionStep(h.claimable ? "on" : "done", 3, "판정이 없어 예치금을 돌려받아요", krw(h.deposit));
     }
     const footer = h.claimable ? `<button class="btn sm" type="button" data-claim="${p.id}">청구하기</button>`
       : s === 1 ? `<span class="hint">마감 ${left(p.policy.biddingEnd, S.now)}</span>`
-      : s === 2 && h.won > 0 ? `<span class="hint">오라클 판정이 오면 바로 결과가 나와요</span>`
+      : s === 2 && h.won > 0 ? ""
       : `<span class="hint">청구 완료</span>`;
     return `<div class="card"><span class="card-t">${esc(p.item?.title || `보험 #${p.id}`)}</span><div class="ms-list">${rows}</div><div class="card-foot">${footer}</div></div>`;
   }
 
   function openCard(p) {
-    return `<button class="card open-card" type="button" data-open="${p.id}"><span class="card-t">${esc(p.item.title)}</span><span class="open-rate">무사하면 <em>${rateText(p)}</em></span><span class="open-meta">${riskChip(p.item)}<span class="meta">${esc(conditionText(p.item))}</span></span><span class="card-foot"><span class="hint">마감 ${left(p.policy.biddingEnd, S.now)}</span><span class="go">입찰하기${ICON.next}</span></span></button>`;
+    return `<button class="card open-card" type="button" data-open="${p.id}"><span class="card-t">${esc(p.item.title)}</span><span class="open-rate">무사하면 <em>${rateText(p)}</em></span><span class="open-meta">${riskChip(p.item)}</span><span class="card-foot"><span class="hint">마감 ${left(p.policy.biddingEnd, S.now)}</span><span class="go">입찰하기${ICON.next}</span></span></button>`;
   }
 
   function pickerRow(p) {
-    return `<button class="row-btn" type="button" data-open="${p.id}"><span class="row-l"><span class="row-1"><b>${esc(p.item.title)}</b><em class="rate">${rateText(p)}</em></span><small>${left(p.policy.biddingEnd, S.now)} · ${riskChip(p.item)}</small></span>${ICON.next}</button>`;
+    return `<button class="row-btn" type="button" data-open="${p.id}"><span class="row-l"><span class="row-1"><b>${esc(p.item.title)}</b><em class="rate">${rateText(p)}</em></span><small>${riskChip(p.item)}마감 ${left(p.policy.biddingEnd, S.now)}</small></span>${ICON.next}</button>`;
   }
 
   function renderHome(focus) {
-    const lowGas = NETWORK === "local" && !participants && S.balance < ethers.parseEther("0.01");
+    const lowGas = NETWORK === "local" && !participants && S.balance < reserve;
+    const funded = participants && seenBalance === 0n && S.balance > 0n;
+    seenBalance = S.balance;
     $("balance").textContent = krw(S.balance);
     $("creditLine").hidden = S.credits === 0n;
     $("credits").textContent = krw(S.credits);
@@ -192,6 +215,7 @@
     $("withdrawBtn").hidden = S.credits === 0n;
     $("pickBtn").classList.toggle("ghost", S.credits > 0n);
     $("pickBtn").disabled = false;
+    if (funded) pop("테스트 ETH를 받았어요");
     if (busy.count && carousels.size) return;
     const mine = myList();
     const open = openList();
@@ -199,19 +223,20 @@
       dropCarousel("open");
       carousel($("mine"), { id: "mine", label: "내 투자", slides: mine.map((p) => ({ key: p.id, html: investCard(p) })) });
       if (focus) focusCard("mine", focus);
+      else landOnAction("mine");
     } else if (open.length) {
       dropCarousel("mine");
       carousel($("mine"), { id: "open", label: "입찰할 수 있는 보험", slides: open.map((p) => ({ key: p.id, html: openCard(p) })) });
     } else {
       dropCarousel("mine");
       dropCarousel("open");
-      paint($("mine"), emptyBlock("지금 입찰할 수 있는 보험이 없어요."));
+      paint($("mine"), emptyBlock("지금 입찰할 수 있는 보험이 없어요"));
     }
   }
 
   function renderPicker() {
     const open = openList();
-    paint($("openList"), open.length ? open.map(pickerRow).join("") : emptyBlock("지금 입찰할 수 있는 보험이 없어요."));
+    paint($("openList"), open.length ? open.map(pickerRow).join("") : emptyBlock("지금 입찰할 수 있는 보험이 없어요"));
   }
 
   async function load() {
@@ -260,7 +285,7 @@
   function paintBid() {
     const { p, price } = bidding;
     const most = Math.min(100, affordable());
-    units.limit({ max: Math.max(1, most) });
+    units.limit({ max: most >= 1 ? most : 100 });
     const count = units.value;
     const wei = priceWei(p, price);
     const deposit = wei * BigInt(count);
@@ -269,13 +294,18 @@
     $("deposit").textContent = krw(deposit);
     $("share").textContent = `+${krw((p.policy.premium * 98n * BigInt(count)) / 10000n)}`;
     $("depositEth").textContent = eth(deposit);
-    $("bidNote").textContent = `${conditionText(p.item)} · 마감 ${left(p.policy.biddingEnd, S.now)}`;
-    $("unitsMax").textContent = `최대 ${Math.max(1, most)}개`;
+    $("bidNote").textContent = conditionText(p.item).replace("이면 지급", "이면 맡긴 금액은 구매자에게 가요");
+    $("bidLeft").textContent = `마감 ${left(p.policy.biddingEnd, S.now)}`;
+    $("quickRow").hidden = most < 1;
+    $("unitsMax").textContent = most >= 1 ? `최대 ${most}개` : "";
+    document.querySelectorAll("[data-units]").forEach((b) => (b.disabled = most < 1 || (b.dataset.units !== "max" && Number(b.dataset.units) > most)));
     $("vPrice").textContent = `${won(price)}원`;
     if ($("doBid").getAttribute("aria-busy")) return;
     const closed = p.status !== 1 || S.now >= Number(p.policy.biddingEnd);
-    const problem = closed ? "입찰이 마감됐어요" : most < 1 ? "잔액이 부족해요" : "";
+    const waiting = !closed && most < 1 && S.balance === 0n;
+    const problem = closed ? "입찰이 마감됐어요" : waiting ? "ETH를 받으면 입찰할 수 있어요" : most < 1 ? "잔액이 부족해요" : "";
     $("bidErr").textContent = problem || bidding.error;
+    $("bidErr").classList.toggle("wait", waiting);
     $("doBid").disabled = Boolean(problem);
   }
 
@@ -290,7 +320,7 @@
     sheet({
       id: "price",
       title: "지분당 보장금액",
-      hint: "보장금액이 높은 입찰부터 지분을 받아요.",
+      hint: "보장금액이 높은 입찰부터 지분을 받아요",
       body: stepperHtml("지분당 보장금액", "원"),
       actions: [{ id: "ok", label: "확인" }],
       focus: "none",
@@ -331,7 +361,7 @@
 
   document.addEventListener("click", (e) => {
     const open = e.target.closest("[data-open]");
-    if (open) return openBid(open.dataset.open);
+    if (open) return $("doBid").getAttribute("aria-busy") ? nav.push("bid") : openBid(open.dataset.open);
     const claim = e.target.closest("[data-claim]");
     if (claim) claimOne(claim, Number(claim.dataset.claim));
   });
@@ -339,8 +369,9 @@
   async function claimOne(button, id) {
     const receipt = await ctx.sendTx(button, () => ctx.write.claim(id));
     if (!receipt) return;
+    const amount = claimed(receipt, 0n);
     await refresh({ focus: id });
-    pop("청구 완료");
+    pop("청구 완료", amount > 0n ? krw(amount) : "");
   }
 
   $("pickBtn").onclick = () => nav.push("picker");
@@ -360,7 +391,7 @@
       await refresh();
       pop("테스트 ETH를 받았어요");
     } catch (e) {
-      toast(e.message, true);
+      toast(reason(e), true);
     } finally {
       state.done();
     }
@@ -385,7 +416,7 @@
   $("doJoin").onclick = join;
   $("joinName").addEventListener("keydown", (e) => e.key === "Enter" && join());
 
-  if (participants && QUERY.get("join") !== "off") {
+  if (guest) {
     const joined = await api(participants, "")
       .then((list) => list.some((row) => same(row.address, ctx.address)))
       .catch(() => true);

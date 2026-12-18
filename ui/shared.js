@@ -94,7 +94,7 @@ const eth = (wei) => `${Number(ethers.formatEther(wei)).toLocaleString("ko-KR", 
 const krw = (wei) => `${Math.round(Number(ethers.formatEther(wei)) * ETH_KRW).toLocaleString("ko-KR")}원`;
 const krwToWei = (won) => ethers.parseEther((Number(String(won).replace(/[^0-9]/g, "")) / ETH_KRW).toFixed(12));
 const weiToKrw = (wei) => Math.round(Number(ethers.formatEther(wei)) * ETH_KRW / 10) * 10;
-const weiToKrwCeil = (wei) => Math.ceil(Number(ethers.formatEther(wei)) * ETH_KRW);
+const weiToKrwCeil = (wei) => Math.ceil(Number(ethers.formatEther(wei)) * ETH_KRW - 1e-3);
 const won = (n) => Number(n).toLocaleString("ko-KR");
 const ethHint = (value) => {
   try {
@@ -137,10 +137,14 @@ function reason(e, iface) {
       if (parsed) return ERRORS[parsed.name] || parsed.name;
     } catch {}
   }
+  if (e?.code === "INSUFFICIENT_FUNDS") return "잔액이 부족해요";
   const text = e?.shortMessage || e?.message || String(e);
   if (LIMITED.test(`${text} ${e?.info?.error?.message || ""}`) || /missing revert data/.test(text)) return "체인 연결이 잠시 바빠요. 다시 시도해 주세요";
   const named = Object.keys(ERRORS).find((k) => text.includes(k));
-  return named ? ERRORS[named] : text;
+  if (named) return ERRORS[named];
+  if (/[가-힣]/.test(text)) return text;
+  console.warn(text);
+  return "체인 연결이 잠시 바빠요. 다시 시도해 주세요";
 }
 
 function stored(key) {
@@ -204,7 +208,7 @@ function askKey(label, check) {
   return sheet({
     id: "key",
     title: `${label} 서명 키`,
-    hint: "이 탭에서만 쓰고, 탭을 닫으면 지워져요.",
+    hint: "이 탭에서만 쓰고, 탭을 닫으면 지워져요",
     body: `<div class="field"><input type="password" autocomplete="off" spellcheck="false" placeholder="0x…" aria-label="${esc(label)} 서명 키" enterkeyhint="done"></div>`,
     actions: [{ id: "cancel", label: "취소", ghost: true }, { id: "ok", label: "확인" }],
     focus: "input",
@@ -254,7 +258,7 @@ function pageIssuer(ctx) {
         throw new Error("예약 NFT의 발급사 키가 아니에요");
       }
       const insured = new Set(views.filter((p) => p.policy.insured === to).map((p) => Number(p.policy.tokenId)));
-      const open = new Set(owned.filter((b) => !insured.has(b.tokenId) && Number(b.booking.start) - now > BOOKING_START_AFTER / 2).map((b) => b.booking.subject));
+      const open = new Set(owned.filter((b) => !insured.has(b.tokenId) && Number(b.booking.start) - now > Number(ctx.config.minGap) + 60).map((b) => b.booking.subject));
       const nft = new ethers.Contract(ctx.config.nft, NFT_ABI, new ethers.NonceManager(wallet));
       const missing = ctx.cases.filter((item) => !open.has(item.subjectId));
       const start = now + BOOKING_START_AFTER;
@@ -326,6 +330,7 @@ async function setup() {
     const offered = (value) => [...select.options].some((o) => o.value === value);
     const remember = `trip.wallet.${document.body.dataset.role || "page"}`;
     ctx.useWallet = async (mode) => {
+      const before = ctx.address;
       try {
         await ctx.connect(mode);
       } catch (e) {
@@ -335,6 +340,10 @@ async function setup() {
       select.value = ctx.walletMode;
       if (ctx.walletMode !== "key") store(remember, ctx.walletMode);
       walletChip(ctx);
+      if (before && before !== ctx.address) {
+        forgetCarousels();
+        ctx.onWalletChange?.();
+      }
       return ctx.walletMode === mode;
     };
     await ctx.useWallet([QUERY.get("wallet"), stored(remember), "temp"].find(offered) || "temp");
@@ -418,16 +427,18 @@ const ICON = {
 };
 
 const short = (address) => (address ? `${address.slice(0, 6)}…${address.slice(-4)}` : "");
-const PAID_OUT = new ethers.Interface(["event Withdrawn(address indexed account, uint256 amount)"]);
-const withdrawn = (receipt, fallback) => {
+const PAID_OUT = new ethers.Interface(["event Withdrawn(address indexed account, uint256 amount)", "event Claimed(uint256 indexed policyId, address indexed holder, uint256 amount)"]);
+const loggedAmount = (receipt, name, fallback) => {
   for (const log of receipt?.logs || []) {
     try {
       const parsed = PAID_OUT.parseLog(log);
-      if (parsed) return parsed.args.amount;
+      if (parsed?.name === name) return parsed.args.amount;
     } catch {}
   }
   return fallback;
 };
+const withdrawn = (receipt, fallback) => loggedAmount(receipt, "Withdrawn", fallback);
+const claimed = (receipt, fallback) => loggedAmount(receipt, "Claimed", fallback);
 const RESERVE = { local: "0.001", public: "0.00002" };
 const gasReserve = (config) => ethers.parseEther(config.local ? RESERVE.local : RESERVE.public);
 
@@ -698,6 +709,13 @@ function sheet({ id, title, hint = "", body = "", actions = [], onOpen, onAction
   });
 }
 
+function lockSwitches(on) {
+  ["walletChip", "swap"].forEach((id) => {
+    const el = $(id);
+    if (el) el.disabled = on;
+  });
+}
+
 function busy(button, text) {
   const idle = button.innerHTML;
   const label = (next) => (button.innerHTML = `<span class="spin" aria-hidden="true"></span><span>${esc(next)}</span>`);
@@ -705,6 +723,7 @@ function busy(button, text) {
   button.setAttribute("aria-busy", "true");
   label(text);
   busy.count = (busy.count || 0) + 1;
+  lockSwitches(true);
   let open = true;
   return {
     set: label,
@@ -712,6 +731,7 @@ function busy(button, text) {
       if (!open) return;
       open = false;
       busy.count -= 1;
+      lockSwitches(busy.count > 0);
       button.disabled = false;
       button.removeAttribute("aria-busy");
       button.innerHTML = idle;
@@ -736,7 +756,7 @@ function pop(text, amount = "", note = "") {
 }
 
 const SKELETON = {
-  card: `<div class="car sk-car" aria-busy="true"><div class="car-head"><span class="sk sk-label"></span></div><div class="car-stack" data-left="0"><div class="card"><span class="sk sk-title"></span><span class="sk sk-step"></span><span class="sk sk-step"></span><span class="sk sk-step"></span><span class="sk sk-foot"></span></div></div></div>`,
+  card: `<div class="car sk-car" data-n="1" aria-busy="true"><div class="car-head"><span class="sk sk-label"></span></div><div class="car-stack"><div class="card"><span class="sk sk-title"></span><div class="sk-steps"><span class="sk sk-step"></span><span class="sk sk-step"></span><span class="sk sk-step"></span></div><span class="sk sk-foot"></span></div></div></div>`,
   rows: `<div class="sk-rows" aria-busy="true">${`<div class="sk-row"><span class="sk sk-line"></span><span class="sk sk-line short"></span></div>`.repeat(3)}</div>`,
 };
 
@@ -777,7 +797,7 @@ function buildCarousel(slot, id, label, slides, keys, previous) {
   const dots = n >= 2 && n <= 6 ? `<div class="car-dots">${keys.map((_, i) => `<button type="button" aria-label="${i + 1} / ${n}"></button>`).join("")}</div>` : "";
   const html = `<div class="car" data-n="${Math.min(n, 3)}" role="region" aria-roledescription="carousel" aria-label="${esc(label)}">
     <div class="car-head"><span class="car-label">${esc(label)}</span>${n >= 2 ? `<span class="car-count" aria-hidden="true"><b>1</b> / ${n}</span>` : ""}</div>
-    <div class="car-stack" data-left="0"><div class="car-track">${slides.map((s, i) => `<div class="car-slide" role="group" aria-roledescription="slide" aria-label="${i + 1} / ${n}" data-key="${esc(s.key)}"></div>`).join("")}</div></div>${dots}</div>`;
+    <div class="car-stack"><div class="car-track">${slides.map((s, i) => `<div class="car-slide" role="group" aria-roledescription="slide" aria-label="${i + 1} / ${n}" data-key="${esc(s.key)}"></div>`).join("")}</div></div>${dots}</div>`;
   painted.set(slot, null);
   slot.innerHTML = html;
   const root = slot.firstElementChild;
@@ -785,7 +805,6 @@ function buildCarousel(slot, id, label, slides, keys, previous) {
   const car = { id, slot, root, track, keys, label, n, at: -1, currentKey: null, holdUntil: 0, pending: null, timer: 0 };
   car.slides = [...root.querySelectorAll(".car-slide")];
   car.slides.forEach((el, i) => paint(el, slides[i].html));
-  car.stack = root.querySelector(".car-stack");
   car.count = root.querySelector(".car-count b");
   car.dots = [...root.querySelectorAll(".car-dots button")];
   car.mark = (i) => {
@@ -793,7 +812,6 @@ function buildCarousel(slot, id, label, slides, keys, previous) {
     car.at = i;
     car.currentKey = keys[i];
     session(`trip.car.${id}`, keys[i]);
-    car.stack.dataset.left = String(Math.min(n - 1 - i, 2));
     if (car.count) car.count.textContent = String(i + 1);
     car.dots.forEach((d, k) => {
       d.tabIndex = k === i ? 0 : -1;
@@ -862,8 +880,27 @@ function dropCarousel(id) {
   carousels.delete(id);
 }
 
+const landed = new Set();
+
+function landOnAction(id) {
+  const car = carousels.get(id);
+  if (!car || landed.has(id)) return;
+  landed.add(id);
+  const acts = car.slides.map((el) => Boolean(el.querySelector(".card-foot .btn")));
+  if (acts[Math.max(0, car.at)] || !acts.includes(true)) return;
+  car.mark(acts.indexOf(true));
+  car.place();
+}
+
+function forgetCarousels() {
+  landed.clear();
+  try {
+    Object.keys(sessionStorage).filter((key) => key.startsWith("trip.car.")).forEach((key) => sessionStorage.removeItem(key));
+  } catch {}
+}
+
 function stepperHtml(label, unit) {
-  return `<div class="stepper"><button type="button" data-delta="-1" aria-label="${esc(label)} 줄이기">${ICON.minus}</button><input inputmode="numeric" autocomplete="off" aria-label="${esc(label)}"><span class="unit">${esc(unit)}</span><button type="button" data-delta="1" aria-label="${esc(label)} 늘리기">${ICON.plus}</button></div>`;
+  return `<div class="stepper"><button type="button" data-delta="-1" aria-label="${esc(label)} 줄이기">${ICON.minus}</button><span class="num"><input inputmode="numeric" autocomplete="off" aria-label="${esc(label)}"><span class="unit">${esc(unit)}</span></span><button type="button" data-delta="1" aria-label="${esc(label)} 늘리기">${ICON.plus}</button></div>`;
 }
 
 function bindStepper(root, { value, step, min = 0, max = Infinity, onChange }) {
@@ -872,10 +909,15 @@ function bindStepper(root, { value, step, min = 0, max = Infinity, onChange }) {
   const limits = { min, max };
   let current = value;
   const clamp = (v) => Math.min(limits.max, Math.max(limits.min, v));
+  const fit = () => {
+    const digits = input.value.replace(/[^0-9]/g, "").length;
+    input.style.width = `${Math.max(2, digits + (input.value.length - digits) * 0.4)}ch`;
+  };
   const show = () => {
     input.value = won(current);
     down.disabled = current <= limits.min;
     up.disabled = current >= limits.max;
+    fit();
   };
   const set = (v) => {
     current = clamp(v);
@@ -885,6 +927,7 @@ function bindStepper(root, { value, step, min = 0, max = Infinity, onChange }) {
   down.onclick = () => set(current - step);
   up.onclick = () => set(current + step);
   input.oninput = () => {
+    fit();
     const typed = Number(input.value.replace(/[^0-9]/g, "")) || 0;
     if (typed > limits.max) return set(limits.max);
     current = clamp(typed);
@@ -939,7 +982,7 @@ function walletSheet(ctx) {
     })
     .join("");
   const body = `<div class="wrows" role="radiogroup" aria-label="지갑">${rows}</div>
-    <div class="key-field" hidden><h4>내 지갑 서명 키</h4><p class="sheet-hint">이 탭에서만 쓰고, 탭을 닫으면 지워져요.</p><div class="field"><input type="password" autocomplete="off" spellcheck="false" placeholder="0x…" aria-label="내 지갑 서명 키" enterkeyhint="done"></div></div>`;
+    <div class="key-field" hidden><h4>내 지갑 서명 키</h4><p class="sheet-hint">이 탭에서만 쓰고, 탭을 닫으면 지워져요</p><div class="field"><input type="password" autocomplete="off" spellcheck="false" placeholder="0x…" aria-label="내 지갑 서명 키" enterkeyhint="done"></div></div>`;
   return sheet({
     id: "wallet",
     title: "지갑",
@@ -957,6 +1000,7 @@ function walletSheet(ctx) {
             ctl.el.querySelectorAll("[data-wallet]").forEach((r) => {
               r.classList.toggle("on", r === row);
               r.setAttribute("aria-checked", String(r === row));
+              r.hidden = r !== row;
             });
             field.hidden = false;
             ok.hidden = false;
@@ -987,6 +1031,9 @@ function mountHome(ctx) {
   const chip = $("walletChip");
   if (chip && $("walletMode")) chip.onclick = () => walletSheet(ctx);
   walletChip(ctx);
+}
+
+function mountSwap() {
   const swap = $("swap");
   if (!swap) return;
   swap.onclick = () => {
@@ -1012,6 +1059,7 @@ function refresher(run, every = 10000) {
   };
   setInterval(() => !document.hidden && !running && !busy.count && refresh(), every);
   document.addEventListener("visibilitychange", () => !document.hidden && !running && refresh());
+  addEventListener("focus", () => !running && refresh());
   return refresh;
 }
 
