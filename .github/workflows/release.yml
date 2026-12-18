@@ -38,7 +38,7 @@ jobs:
       - id: diff
         run: |
           prev=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
-          if [ -n "$prev" ] && git diff --quiet "$prev" HEAD -- src script foundry.toml foundry.lock lib .gitmodules; then
+          if [ -n "$prev" ] && git diff --quiet "$prev" HEAD -- src script/Deploy.s.sol script/deploy-remote.sh foundry.toml foundry.lock lib .gitmodules; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -71,7 +71,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.release-please.outputs.tag }}
         run: |
-          branch="deploy/$TAG"
+          branch="deploy/$TAG-$GITHUB_RUN_ID"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"
