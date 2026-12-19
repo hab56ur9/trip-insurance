@@ -781,7 +781,7 @@
       ...cells.map((text, i) => h("div", { key: `${name}-${sub}-${i}`, style: personCss.cell }, text)),
     ]));
 
-  const { tests, history, team } = FACTS;
+  const { tests, team } = FACTS;
   const { units, maxBids, feePct } = FACTS.rules;
 
   const architecture = h(Diagram, { id: "tech-architecture", title: "구성", flow: "packets" },
@@ -954,7 +954,7 @@
       children: h(People, {
         head: ["이름", "성공", "실패", "교훈"],
         rows: [
-          [TEAM.presenter, "", "체결 뒤 관측값이 오면 바로 판정해서, 보험 한 건이 발표 안에 끝나요.", `${history.failedRehearsal} 리허설에서 보험이 입찰 전에 마감됐어요.`, "컨트랙트의 시간 규칙은 쓰는 흐름에 맞춰 설계해야 해요."],
+          [TEAM.presenter, "", "Base Sepolia 테스트넷에 배포해 구현까지 성공했어요. 블록체인의 탈중앙화 구조를 잘 챙겼어요.", "테스트넷이라 조회 속도가 느려서 아쉬웠어요.", "공개 테스트넷에서는 조회 속도까지 챙겨야 해요."],
           [TEAM.lead, TEAM.lead === ROLES.lead ? "" : "조장", "오라클 지정 문제를 찾아 허용 목록을 만들었어요.", "작성 환경에서 테스트를 돌리지 못했어요.", "변경은 실행해 확인해야 병합할 수 있어요."],
           [TEAM.test, "", `fuzz 테스트가 망가뜨린 코드 ${tests.mutantsCaught}개를 모두 잡았어요.`, "덱 화면과 CI 실행은 확인하지 못했어요.", "확인한 것과 추론한 것을 나눠 적어야 받는 사람이 다시 볼 곳을 알아요."],
           [TEAM.security, "", `한계 ${team.limits}개를 찾고 중요도를 매겼어요.`, "재현 테스트 코드를 직접 올리지는 못했어요.", "같은 동작도 공격자 관점으로 보면 한계가 돼요."],
