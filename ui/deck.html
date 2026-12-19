@@ -36,18 +36,7 @@
     release: { version: "v0.9.0", date: "2026-12-19" },
   };
 
-  const ROLES = { presenter: "구현·발표", lead: "조장", security: "보안 검토", test: "테스트·CI" };
-  const TEAM = readTeam();
-  function readTeam() {
-    let saved = {};
-    try {
-      saved = JSON.parse(localStorage.getItem("trip.team") || "{}") || {};
-    } catch {
-      saved = {};
-    }
-    const pick = (role) => (typeof saved[role] === "string" && saved[role].trim()) || ROLES[role];
-    return Object.fromEntries(Object.keys(ROLES).map((role) => [role, pick(role)]));
-  }
+  const TEAM = { presenter: "서현승", lead: "오경준", security: "배준성", test: "이용재" };
   const hasFinal = (word) => {
     const code = word.charCodeAt(word.length - 1) - 0xac00;
     return code >= 0 && code < 11172 && code % 28 !== 0;
@@ -888,12 +877,6 @@
       h("div", { key: `${label}-cell`, style: personCss.cell }, h("ul", { style: { margin: 0, paddingLeft: "1.2em" } }, lines.map((line) => h("li", { key: line }, line)))),
     ]));
 
-  const lesson = ({ title, takeaway, source, notes, children }) =>
-    h(Slide, { notes, source },
-      h(SlideHeader, { kicker: "Lesson learned", title }),
-      takeaway ? h(Takeaway, null, takeaway) : null,
-      children);
-
   const slides = [
     h(TitleSlide, {
       tone: "dark",
@@ -968,55 +951,49 @@
       h(Takeaway, null, "보험이 정산될 때마다 체결 보험료의 2%가 플랫폼 지갑으로 들어와요."),
       h(FeeBoard),
     ),
-    lesson({
-      notes: "프로젝트의 성공, 실패, 한계를 위에서부터 읽어요.",
-      title: "프로젝트의 성공, 실패, 한계",
-      takeaway: "보장 상한과 입찰 방식이 실제 서비스로 가기 위한 다음 과제예요.",
-      source: "저장소 기록 · 테스트 결과 · 측정값 2026-12-19",
-      children: h(People, {
-        head: ["구분", "내용"],
-        rows: [
-          ["성공", "", "조건과 지급 규칙을 코드에 담아, 사람의 승인 없이 정산되는 보험을 Base Sepolia에 배포했어요."],
-          ["", "", "가입부터 출금까지 시연을 두 번 끝까지 돌렸고, 테스트 48개가 모두 통과해요."],
-          ["", "", "오라클 허용 목록을 더해, 아무 주소나 오라클로 쓰는 문제를 막았어요."],
-          ["실패", "", "테스트넷 조회가 느렸어요. 첫 화면에 호출 71번, 3.7초가 걸려 조회 함수로 1번, 0.2초로 줄였어요."],
-          ["한계", "", "오라클이 Mock이라 판정은 아직 탈중앙화되지 않았어요."],
-          ["", "", "보장 상한이 없어 2 ETH 예약으로 50 ETH 보장을 받을 수 있어요."],
-          ["", "", "최저가 입찰 200건이 자리를 채우면 더 높은 입찰도 거절돼요."],
-          ["", "", "입찰 상한 개념이 없어, 보험으로 적절하지 않을 수 있어요."],
-        ],
-      }),
-    }),
-    h(ClosingSlide, {
-      notes: "감사합니다.",
-      title: "감사합니다",
-      items: ["판단은 계약 전에 끝내고, 지급은 코드가 해요", "지분 100개를 경매해서 누구나 투자할 수 있어요", "모든 단계가 블록에 남아요"],
-    }),
     h(Slide, { notes: "네 사람의 역할과 한 일을 위에서부터 읽어요.", source: "저장소 기록 · PR #28 · 패치 · 팀원 검토 문서" },
       h(SlideHeader, { kicker: "역할", title: "네 사람의 역할" }),
       h(People, {
         head: ["이름", "역할", "담당 업무"],
         rows: [
           [TEAM.lead, "", "조장", "주제 선정 및 일정 관리, 코드 리뷰와 개선 PR 제출"],
-          [TEAM.presenter, "", "개발/발표", "컨트랙트 구현, 서비스/화면 구현, 시연 준비"],
+          [TEAM.presenter, "", "개발/발표", "시연 준비, 발표, 컨트랙트 개발·구현, 서비스 화면 구현"],
           [TEAM.security, "", "보안 검토", "오라클 신뢰, 서명 검증, 보장 상한 같은 보안 약점 검토와 개선안 제안"],
           [TEAM.test, "", "테스트", "정상/예외 시나리오 작성(가입, 입찰, 정산 등), 테스트 실행"],
         ],
       })),
-    h(Slide, { notes: "네 사람이 배운 점과 팀의 다음 과제를 읽어요." },
-      h(SlideHeader, { kicker: "Lesson learned", title: "우리가 배운 것" }),
-      h(People, {
-        head: ["이름", "배운 점"],
-        rows: [
-          [TEAM.presenter, "", "자동화의 가능성: 조건과 지급 규칙을 코드에 담아, 사람의 승인 없이 정산되는 보험을 구현했다."],
-          [TEAM.lead, TEAM.lead === ROLES.lead ? "" : "조장", "신뢰 설계의 중요성: 오라클의 역할을 이해하며, 믿을 수 있는 데이터가 서비스의 핵심임을 배웠다."],
-          [TEAM.security, "", "보안 시야의 확장: 공격자 관점으로 검토하며 기능 테스트만으로는 보이지 않던 개선점을 찾았다."],
-          [TEAM.test, "", "검증의 가치: 테스트로 개선 효과를 확인하며 더 안전한 컨트랙트로 발전시킬 수 있었다."],
-          ["팀", "", "다음 단계의 발견: 보장 상한과 입찰 방식 등 실제 서비스로 나아가기 위한 과제를 구체화했다."],
-        ],
-      })),
+    h(Slide, { notes: "성공, 실패, 한계, 역할 순서로 읽어요. 각 줄은 문제, 조치, 결과 순서예요." },
+      h(SlideHeader, { kicker: "Lesson learned", title: `${TEAM.presenter}의 성공, 실패, 한계, 역할` }),
+      h(Sections, { items: [
+        ["성공", [
+          "입찰 200건 배정에 가스가 1,325만 들자, 입찰 정렬을 힙 정렬로 바꿔 189만으로 86% 줄였어요.",
+          "가입자가 자기 지갑을 오라클로 지정해 판정을 조작할 수 있었어요. 조장의 PR을 검토해 승인된 오라클만 받는 허용 목록을 넣었고, 승인 안 된 오라클 가입은 거절돼요.",
+          "예약을 NFT로 발급해 실제 예약한 일정에만 보험을 들게 하고, 보험료와 예치금은 컨트랙트가 에스크로로 맡게 기획·구현했어요.",
+          "정산금을 잔액에 쌓고 각자 출금하게 해(pull payment), 송금 실패와 재진입 공격을 막았어요.",
+          "마감 뒤 상태를 저장하지 않고 조회할 때 계산해, 시간 기반 상태 전환에 따로 실행자를 두지 않았어요.",
+          "가입부터 청구까지 모든 단계를 이벤트로 남겨, 주소 하나로 누구나 확인하게 했어요.",
+          "적은 돈으로 지분을 사 보험료를 나눠 받게 해, 보험사 없이 보장금을 시장에서 모으게 했어요.",
+        ]],
+        ["실패", [
+          "e2e 테스트에서 보험이 투자자 입찰 전에 마감되는 것을 발견했어요. 마감 뒤 첫 호출이 상태를 바꾸고 체결 직후 바로 판정하도록 고쳐, 시연 두 번이 지급과 만료까지 끝났어요.",
+          "테스트넷 첫 화면에 호출 71번, 3.7초가 걸렸어요. 일괄 조회 함수를 넣고 거래 확인 주기를 4초에서 1초로 줄여, 첫 화면이 0.2초가 됐어요.",
+          "첫 기획은 보험 하나에 여행 전체를 담고 하강식 경매를 써서 너무 복잡했어요. 일정별 보험과 지분 100개 오름 입찰로 두 번 바꾸는 사이, 처음 둔 130% 보장 상한이 빠졌어요.",
+          "트랜잭션 한 번으로 끝나는 공개 입찰을 골랐지만, 남의 입찰이 보여 마감 직전 입찰이 유리해졌어요.",
+          "가스를 막으려고 입찰을 200건으로 제한했더니, 그 자리를 최저가 입찰로 채우는 공격이 가능해졌어요.",
+        ]],
+        ["한계", [
+          "오라클은 아직 Mock이라, 판정 데이터의 탈중앙화는 미완이에요.",
+          "보장·입찰 상한이 없어, 보험보다 내기에 가까워질 위험이 있어요.",
+          "시연 지갑 하나가 배포자, 오라클, 예약 발급사를 함께 맡아요. 시연을 위해 여행 시작 전에도 판정이 나요.",
+          "지표가 단순해 실제 손해와 지급이 어긋날 수 있어요(기초위험).",
+          "블록 타임스탬프는 검증자가 수 초 조정할 수 있어, 판정 기간을 넉넉히 잡아야 해요.",
+        ]],
+        ["역할", [
+          "시연 준비, 발표, 컨트랙트 개발·구현, 서비스 화면 구현",
+        ]],
+      ] })),
     h(Slide, { notes: "이용재의 성공, 실패, 한계, 개선 방향을 읽어요." },
-      h(SlideHeader, { kicker: "Lesson learned", title: `${TEAM.test}의 성공, 실패, 한계` }),
+      h(SlideHeader, { kicker: "Lesson learned", title: `${TEAM.test}의 성공, 실패, 한계, 역할` }),
       h(Sections, { items: [
         ["성공", [
           "조건·지급 규칙을 코드에 담은 보험이 동작하며, 테스트 48개가 모두 통과했습니다.",
@@ -1041,7 +1018,7 @@
         ]],
       ] })),
     h(Slide, { notes: "오경준의 성공, 실패, 한계와 역할을 읽어요." },
-      h(SlideHeader, { kicker: "Lesson learned", title: `${TEAM.lead}의 성공, 실패, 한계` }),
+      h(SlideHeader, { kicker: "Lesson learned", title: `${TEAM.lead}의 성공, 실패, 한계, 역할` }),
       h(Sections, { items: [
         ["성공", [
           "조건과 지급 규칙을 코드에 담아, 사람의 승인 없이 정산되는 보험을 Base Sepolia에 배포",
@@ -1062,7 +1039,7 @@
         ]],
       ] })),
     h(Slide, { notes: "배준성의 성공, 실패, 한계와 역할을 읽어요." },
-      h(SlideHeader, { kicker: "Lesson learned", title: `${TEAM.security}의 성공, 실패, 한계` }),
+      h(SlideHeader, { kicker: "Lesson learned", title: `${TEAM.security}의 성공, 실패, 한계, 역할` }),
       h(Sections, { items: [
         ["성공", [
           "사람의 승인 없이 정산되는 보험을 테스트넷에 배포했다.",
@@ -1082,6 +1059,11 @@
           "보안 검토를 맡아 가입부터 정산까지 컨트랙트를 공격자 관점에서 살펴보고, 입찰 자리 독점과 보장 상한 부재 등 한계 5가지의 중요도와 개선 방향을 정리해 재현 테스트와 발표 자료에 반영되도록 했다.",
         ]],
       ] })),
+    h(ClosingSlide, {
+      notes: "감사합니다.",
+      title: "감사합니다",
+      items: ["판단은 계약 전에 끝내고, 지급은 코드가 해요", "지분 100개를 경매해서 누구나 투자할 수 있어요", "모든 단계가 블록에 남아요"],
+    }),
   ];
 
   render("#app",
