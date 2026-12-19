@@ -888,12 +888,6 @@
       h("div", { key: `${label}-cell`, style: personCss.cell }, h("ul", { style: { margin: 0, paddingLeft: "1.2em" } }, lines.map((line) => h("li", { key: line }, line)))),
     ]));
 
-  const lesson = ({ title, takeaway, source, notes, children }) =>
-    h(Slide, { notes, source },
-      h(SlideHeader, { kicker: "Lesson learned", title }),
-      takeaway ? h(Takeaway, null, takeaway) : null,
-      children);
-
   const slides = [
     h(TitleSlide, {
       tone: "dark",
@@ -968,25 +962,6 @@
       h(Takeaway, null, "보험이 정산될 때마다 체결 보험료의 2%가 플랫폼 지갑으로 들어와요."),
       h(FeeBoard),
     ),
-    lesson({
-      notes: "프로젝트의 성공, 실패, 한계를 위에서부터 읽어요.",
-      title: "프로젝트의 성공, 실패, 한계",
-      takeaway: "보장 상한과 입찰 방식이 실제 서비스로 가기 위한 다음 과제예요.",
-      source: "저장소 기록 · 테스트 결과 · 측정값 2026-12-19",
-      children: h(People, {
-        head: ["구분", "내용"],
-        rows: [
-          ["성공", "", "조건과 지급 규칙을 코드에 담아, 사람의 승인 없이 정산되는 보험을 Base Sepolia에 배포했어요."],
-          ["", "", "가입부터 출금까지 시연을 두 번 끝까지 돌렸고, 테스트 48개가 모두 통과해요."],
-          ["", "", "오라클 허용 목록을 더해, 아무 주소나 오라클로 쓰는 문제를 막았어요."],
-          ["실패", "", "테스트넷 조회가 느렸어요. 첫 화면에 호출 71번, 3.7초가 걸려 조회 함수로 1번, 0.2초로 줄였어요."],
-          ["한계", "", "오라클이 Mock이라 판정은 아직 탈중앙화되지 않았어요."],
-          ["", "", "보장 상한이 없어 2 ETH 예약으로 50 ETH 보장을 받을 수 있어요."],
-          ["", "", "최저가 입찰 200건이 자리를 채우면 더 높은 입찰도 거절돼요."],
-          ["", "", "입찰 상한 개념이 없어, 보험으로 적절하지 않을 수 있어요."],
-        ],
-      }),
-    }),
     h(ClosingSlide, {
       notes: "감사합니다.",
       title: "감사합니다",
