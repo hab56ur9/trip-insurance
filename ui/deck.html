@@ -36,18 +36,7 @@
     release: { version: "v0.9.0", date: "2026-12-19" },
   };
 
-  const ROLES = { presenter: "구현·발표", lead: "조장", security: "보안 검토", test: "테스트·CI" };
-  const TEAM = readTeam();
-  function readTeam() {
-    let saved = {};
-    try {
-      saved = JSON.parse(localStorage.getItem("trip.team") || "{}") || {};
-    } catch {
-      saved = {};
-    }
-    const pick = (role) => (typeof saved[role] === "string" && saved[role].trim()) || ROLES[role];
-    return Object.fromEntries(Object.keys(ROLES).map((role) => [role, pick(role)]));
-  }
+  const TEAM = { presenter: "서현승", lead: "오경준", security: "배준성", test: "이용재" };
   const hasFinal = (word) => {
     const code = word.charCodeAt(word.length - 1) - 0xac00;
     return code >= 0 && code < 11172 && code % 28 !== 0;
