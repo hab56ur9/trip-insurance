@@ -974,7 +974,7 @@
         ],
       })),
     h(Slide, { notes: "서현승의 성공, 실패, 한계와 역할을 읽어요." },
-      h(SlideHeader, { kicker: "Lesson learned", title: `${TEAM.presenter}의 성공, 실패, 한계` }),
+      h(SlideHeader, { kicker: "Lesson learned", title: `${TEAM.presenter} (개발/발표)의 성공, 실패, 한계` }),
       h(Sections, { items: [
         ["성공", [
           "에스크로: 보험료와 예치금을 컨트랙트가 맡고, 조건이 맞으면 사람 승인 없이 지급해요.",
@@ -991,9 +991,12 @@
         ["역할", [
           "시연 준비, 발표, 컨트랙트 개발·구현, 서비스 화면 구현",
         ]],
+        ["기여", [
+          "PRD와 기술 문서, 컨트랙트 2개와 테스트, Mock 서버, 구매자·투자자 화면, Base Sepolia 배포, 발표 덱",
+        ]],
       ] })),
     h(Slide, { notes: "이용재의 성공, 실패, 한계, 개선 방향을 읽어요." },
-      h(SlideHeader, { kicker: "Lesson learned", title: `${TEAM.test}의 성공, 실패, 한계` }),
+      h(SlideHeader, { kicker: "Lesson learned", title: `${TEAM.test} (테스트)의 성공, 실패, 한계` }),
       h(Sections, { items: [
         ["성공", [
           "조건·지급 규칙을 코드에 담은 보험이 동작하며, 테스트 48개가 모두 통과했습니다.",
@@ -1016,9 +1019,12 @@
           "최소 입찰 지분을 둡니다.",
           "오라클을 다중화하고 허용 목록을 다중 서명으로 관리합니다.",
         ]],
+        ["기여", [
+          "자금 보존 fuzz 테스트, PR 테스트 CI, README 구성 표 (패치 3개 병합), 가스 측정, 예상 질문 15개",
+        ]],
       ] })),
     h(Slide, { notes: "오경준의 성공, 실패, 한계와 역할을 읽어요." },
-      h(SlideHeader, { kicker: "Lesson learned", title: `${TEAM.lead}의 성공, 실패, 한계` }),
+      h(SlideHeader, { kicker: "Lesson learned", title: `${TEAM.lead} (조장)의 성공, 실패, 한계` }),
       h(Sections, { items: [
         ["성공", [
           "조건과 지급 규칙을 코드에 담아, 사람의 승인 없이 정산되는 보험을 Base Sepolia에 배포",
@@ -1037,9 +1043,12 @@
         ["역할", [
           "팀원들과 의논하여 주제를 선정하고, 개발한 코드를 검토해 보완의견을 개선 코드(PR) 전달",
         ]],
+        ["기여", [
+          "AI 검토 개선 PR #28 (오라클 허용 목록이 최종 컨트랙트에 반영), 평가 기준별 덱 리뷰, 예상 질문 21개",
+        ]],
       ] })),
     h(Slide, { notes: "배준성의 성공, 실패, 한계와 역할을 읽어요." },
-      h(SlideHeader, { kicker: "Lesson learned", title: `${TEAM.security}의 성공, 실패, 한계` }),
+      h(SlideHeader, { kicker: "Lesson learned", title: `${TEAM.security} (보안 검토)의 성공, 실패, 한계` }),
       h(Sections, { items: [
         ["성공", [
           "사람의 승인 없이 정산되는 보험을 테스트넷에 배포했다.",
@@ -1057,6 +1066,9 @@
         ]],
         ["역할", [
           "보안 검토를 맡아 가입부터 정산까지 컨트랙트를 공격자 관점에서 살펴보고, 입찰 자리 독점과 보장 상한 부재 등 한계 5가지의 중요도와 개선 방향을 정리해 재현 테스트와 발표 자료에 반영되도록 했다.",
+        ]],
+        ["기여", [
+          "공격자 관점 검토로 한계 5개 재현과 중요도 정리, PR #28 검증, 예상 질문 7개",
         ]],
       ] })),
     h(ClosingSlide, {
